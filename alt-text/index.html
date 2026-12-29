@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
 <title>Bluesky alt text checker</title>
 <style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; background: light-dark(#fff, #121212); color: light-dark(#191919, #eee); }
   body { max-width: 60rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
   form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
   label { display: flex; flex-direction: column; font-size: .85rem; }
@@ -16,15 +16,22 @@
   th, td { border: 1px solid #8886; padding: .3rem .6rem; text-align: left; }
   .scroll { overflow-x: auto; }
   .grid { opacity: .35; }
+  caption { text-align: left; font-weight: 600; padding: .25rem 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  summary { cursor: pointer; }
+  a { color: light-dark(#0a55b8, #8ab8ff); }
   .key { display: inline-block; width: .8rem; height: .8rem; margin: 0 .35rem 0 .75rem; border-radius: 2px; }
   .key.all { background: #257de0; margin-left: 0; }
-  .key.missing { background: #f47230; }
+  .key.missing { background: repeating-linear-gradient(45deg, #f47230 0 3px, #7a2e00 3px 5px); }
 </style>
 </head>
 <body>
+<header>
 <h1>Bluesky alt text checker</h1>
 <p>How often do accounts describe their images? Enter one or more handles. Everything runs in your browser,
 reading public data, with no login.</p>
+</header>
+<main>
 <form id="form">
   <label class="wide">Handles (separated by spaces)<input id="handles" required placeholder="alice.bsky.social example.org" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
   <label>From<input type="date" id="from" required></label>
@@ -32,7 +39,9 @@ reading public data, with no login.</p>
   <button id="go">Check</button>
 </form>
 <p id="status" role="status"></p>
-<main id="results"></main>
+<p id="progress" aria-hidden="true"></p>
+<div id="results"></div>
+</main>
 <footer><p><small>Counts the account's own posts and replies, not reposts. Deleted posts cannot be seen.
 It checks whether alt text exists, not whether it is any good. Dates are UTC.</small></p></footer>
 <script type="module" src="app.js"></script>
