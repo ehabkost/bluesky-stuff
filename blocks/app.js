@@ -83,7 +83,7 @@ async function entry(block, profile, { watched, names, days }) {
       const target = f.target ? names[f.target.replace('at://', '').split('/')[0]] : null;
       const item = el('li', {}, el('p', {}, `${when(f.time)}, ${hours} hours before: ${name} ${f.kind} ${target ?? 'a listed account'}. `,
         f.kind === 'reposted' ? link(postUrl(f.target), 'Open the reposted post') : link(postUrl(f.uri), 'Open this post'),
-        ...(!secret && f.kind !== 'reposted' && f.target ? [' · ', link(postUrl(f.target), 'Open what it answered or quoted')] : [])));
+        ...(f.kind !== 'reposted' && f.target ? [' · ', link(postUrl(f.target), 'Open what it answered or quoted')] : [])));
       if (f.text && !secret) item.append(el('blockquote', {}, f.text));
       return item;
     })));
