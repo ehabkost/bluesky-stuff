@@ -1,11 +1,16 @@
-import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv, startRun, requestCount, Halt } from './analyze.js?v=863de6a255';
-import { typeahead } from './typeahead.js?v=863de6a255';
+import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv, startRun, requestCount, Halt } from './analyze.js?v=c802a786e4';
+import { typeahead } from './typeahead.js?v=c802a786e4';
 
 const $ = id => document.getElementById(id);
 // 'month', or 'quarter' for ranges too long to chart by month.
 let unit = 'month';
 const SVG = 'http://www.w3.org/2000/svg';
 let results = [];
+// What the charts and counts cover: image posts, or video posts too when the box is ticked.
+let videos = false;
+const noun = () => videos ? 'image and video posts' : 'image posts';
+const full = () => videos ? 'every image and video' : 'every image';
+const counted = posts => videos ? posts : posts.filter(p => p.kind === 'image');
 // Charts are drawn to the width of the page, and drawn again when it changes.
 let redraw = [];
 const PNG_WIDTH = 720;
@@ -44,17 +49,17 @@ function table(caption, head, rows) {
 }
 
 const share = (a, b) => `${Math.round(100 * a / b)}% (${a}/${b})`;
-const monthCell = m => m ? share(m.all, m.all + m.missing) : 'no image posts';
+const monthCell = m => m ? share(m.all, m.all + m.missing) : `no ${noun()}`;
 
 // The chart in words: its text alternative, and alt text for whoever posts the PNG.
 function describeAccount(r, months) {
-  const { all, posts } = r.summary.image;
-  return `Bar chart of image posts per ${unit} by @${r.handle}, ${months[0]} to ${months.at(-1)}. `
-    + `${all} of ${posts} have alt text on every image. By ${unit}, with alt text out of all image posts: `
+  const { all, posts } = r.tally;
+  return `Bar chart of ${noun()} per ${unit} by @${r.handle}, ${months[0]} to ${months.at(-1)}. `
+    + `${all} of ${posts} have alt text on ${full()}. By ${unit}, with alt text out of all ${noun()}: `
     + months.filter(k => r.periods[k]).map(k => `${k} ${r.periods[k].all} of ${r.periods[k].all + r.periods[k].missing}`).join('; ') + '.';
 }
-const describeOverall = accounts => 'Bar chart comparing the share of image posts with alt text on every image. '
-  + accounts.map(r => `@${r.handle}: ${r.summary.image.posts ? share(r.summary.image.all, r.summary.image.posts) : 'no image posts'}`).join('; ') + '.';
+const describeOverall = accounts => `Bar chart comparing the share of ${noun()} with alt text on ${full()}. `
+  + accounts.map(r => `@${r.handle}: ${r.tally.posts ? share(r.tally.all, r.tally.posts) : `no ${noun()}`}`).join('; ') + '.';
 const describeStacked = (accounts, months) => accounts.map(r => describeAccount(r, months)).join(' ');
 
 function chartButtons(make, file, title, description) {
@@ -102,7 +107,7 @@ function chart(result, months, top, available) {
       rect.append(svg('title', {}, `${key}: ${label}`));
       root.append(rect);
     };
-    add(0, m.all, '#257de0', `${m.all} with alt text on every image`);
+    add(0, m.all, '#257de0', `${m.all} with alt text on ${full()}`);
     add(m.all, total, `url(#${hatch})`, `${m.missing} missing some or all`);
     if (total && step >= 23) root.append(svg('text', { x: x + bar / 2, y: y(total) - 4, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': step < 32 ? 9.5 : 11 }, `${Math.round(100 * m.all / total)}%`));
     const month = unit === 'quarter' ? key.slice(5) : new Date(`${key}-01T00:00:00Z`).toLocaleString('en', { month: 'short', timeZone: 'UTC' });
@@ -132,9 +137,9 @@ function overallChart(accounts, available) {
   const row = narrow ? 44 : 30, barY = narrow ? 18 : 0;
   const root = canvasSvg(width, accounts.length * row + 4, describeOverall(accounts));
   accounts.forEach((r, i) => {
-    const { all, posts } = r.summary.image;
+    const { all, posts } = r.tally;
     const y = i * row + 4, w = posts ? plot * all / posts : 0;
-    const figure = posts ? `${Math.round(100 * all / posts)}% (${all}/${posts})` : 'no image posts';
+    const figure = posts ? `${Math.round(100 * all / posts)}% (${all}/${posts})` : `no ${noun()}`;
     root.append(svg('rect', { x: label, y: y + barY, width: plot, height: 20, fill: '#8882' }),
       svg('rect', { x: label, y: y + barY, width: w, height: 20, fill: COLORS[i % COLORS.length] }));
     if (narrow) {
@@ -158,7 +163,7 @@ function stackedChart(accounts, months, top, available) {
   const header = narrow ? 46 : 28, heading = 24;
   let y = header;
   const root = canvasSvg(width, 0, describeStacked(accounts, months));
-  [['#257de0', 'All images have alt text'], ['#f47230', 'Some or all missing (striped)']].forEach(([fill, label], i) => {
+  [['#257de0', videos ? 'All images and videos have alt' : 'All images have alt text'], ['#f47230', 'Some or all missing (striped)']].forEach(([fill, label], i) => {
     const x = narrow ? 0 : i * 200, dy = narrow ? i * 18 : 0;
     root.append(svg('rect', { x, y: 6 + dy, width: 12, height: 12, rx: 2, fill }), svg('text', { x: x + 18, y: 16 + dy, fill: 'currentColor' }, label));
   });
@@ -181,10 +186,10 @@ function comparison(months, top) {
     [el('h3', {}, title), fitted(`${title}: chart`, make), chartButtons(make, file, title, description)];
   return el('section', { 'aria-labelledby': 'comparison' }, el('h2', { id: 'comparison' }, 'Comparison'),
     el('p', {}, 'Each chart is described in text for screen readers. The same figures are in the summary table and the monthly table.'),
-    ...part('Image posts with alt text on every image', w => overallChart(results, w), 'alt-text-comparison', describeOverall(results)),
-    ...part(`Image posts per ${unit}, by account`, w => stackedChart(results, months, top, w), 'alt-text-by-month', describeStacked(results, months)),
+    ...part(`${videos ? 'Image and video' : 'Image'} posts with alt text on ${full()}`, w => overallChart(results, w), 'alt-text-comparison', describeOverall(results)),
+    ...part(`${videos ? 'Image and video' : 'Image'} posts per ${unit}, by account`, w => stackedChart(results, months, top, w), 'alt-text-by-month', describeStacked(results, months)),
     el('details', {}, el('summary', {}, `Figures by ${unit} for all accounts as a table`),
-      table(`Image posts with alt text, by ${unit} and account`, [unit === 'month' ? 'Month' : 'Quarter', ...results.map(r => `@${r.handle}`)],
+      table(`${videos ? 'Image and video' : 'Image'} posts with alt text, by ${unit} and account`, [unit === 'month' ? 'Month' : 'Quarter', ...results.map(r => `@${r.handle}`)],
         months.map(k => [k, ...results.map(r => monthCell(r.periods[k]))]))));
 }
 
@@ -217,16 +222,23 @@ function render(from, to) {
   out.replaceChildren();
   redraw = [];
   if (!results.length) return;
+  videos = $('videos').checked;
+  // With videos in the count, a video post is counted like an image post with one item.
+  for (const r of results) {
+    const all = summarize(counted(r.posts).map(p => ({ ...p, kind: 'image' })));
+    r.tally = all.image;
+    r.months = all.months;
+  }
   const csv = el('button', { type: 'button' }, 'Download CSV');
-  csv.onclick = () => download('alt-text.csv', new Blob([toCsv(results)], { type: 'text/csv' }));
+  csv.onclick = () => download('alt-text.csv', new Blob([toCsv(results.map(r => ({ ...r, posts: counted(r.posts) })))], { type: 'text/csv' }));
   out.append(el('h2', {}, `Summary, ${from} to ${to} (UTC)`),
-    table('Alt text by account', ['Account', 'Posts with alt on every image', 'Images with alt', 'Videos with alt'], results.map(r => [
-      `@${r.handle}`, ratio(r.summary.image.all, r.summary.image.posts),
+    table('Alt text by account', ['Account', `${videos ? 'Image and video posts' : 'Posts'} with alt on ${full()}`, 'Images with alt', 'Videos with alt'], results.map(r => [
+      `@${r.handle}`, ratio(r.tally.all, r.tally.posts),
       ratio(r.summary.image.withAlt, r.summary.image.items), ratio(r.summary.video.withAlt, r.summary.video.posts)])),
     csv);
   let months = monthsBetween(from, to);
   unit = months.length > 24 ? 'quarter' : 'month';
-  for (const r of results) r.periods = unit === 'quarter' ? byQuarter(r.summary.months) : r.summary.months;
+  for (const r of results) r.periods = unit === 'quarter' ? byQuarter(r.months) : r.months;
   if (unit === 'quarter') months = [...new Set(months.map(k => `${k.slice(0, 4)}-Q${Math.ceil(Number(k.slice(5)) / 3)}`))];
   // "All time" starts long before most accounts did: drop the empty stretch at the start.
   if ($('range').value === 'all') {
@@ -242,17 +254,17 @@ function render(from, to) {
     out.append(el('h2', {}, `@${r.handle}`));
     if (!several) {
       const make = w => chart(r, months, top, w);
-      const title = `@${r.handle}: image posts per ${unit} (blue: all alt text, striped orange: missing)`;
-      out.append(el('p', { class: 'legend' }, el('span', { class: 'key all', 'aria-hidden': 'true' }), 'All images have alt text (blue) ',
+      const title = `@${r.handle}: ${noun()} per ${unit} (blue: all alt text, striped orange: missing)`;
+      out.append(el('p', { class: 'legend' }, el('span', { class: 'key all', 'aria-hidden': 'true' }), videos ? 'All images and videos have alt text (blue) ' : 'All images have alt text (blue) ',
           el('span', { class: 'key missing', 'aria-hidden': 'true' }), 'Some or all missing (striped orange)'),
         fitted(`Chart by ${unit} for @${r.handle}`, make),
         chartButtons(make, `alt-text-${r.handle}`, title, describeAccount(r, months)));
     }
     out.append(
       el('details', {}, el('summary', {}, `Figures by ${unit} for @${r.handle} as a table`),
-        table(`Image posts by @${r.handle} with alt text on every image`, [unit === 'month' ? 'Month' : 'Quarter', 'With alt text'],
+        table(`${videos ? 'Image and video' : 'Image'} posts by @${r.handle} with alt text on ${full()}`, [unit === 'month' ? 'Month' : 'Quarter', 'With alt text'],
           months.map(k => [k, monthCell(r.periods[k])]))));
-    const missing = r.posts.filter(p => p.withAlt < p.total);
+    const missing = counted(r.posts).filter(p => p.withAlt < p.total);
     if (missing.length) {
       out.append(el('details', {}, el('summary', {}, `${missing.length} posts by @${r.handle} missing alt text`),
         table(`Posts by @${r.handle} missing alt text`, ['Posted (UTC)', 'Type', 'Missing', 'Post'], missing.map(p => {
@@ -265,6 +277,14 @@ function render(from, to) {
   }
 }
 
+// The settings go in the address, so the page can be shared.
+function remember(actors, range, from, to) {
+  history.replaceState(null, '', '?' + new URLSearchParams({ handles: actors.join(','), ...(range ? { range } : { from, to }), ...($('videos').checked ? { videos: '1' } : {}) }));
+}
+
+// The dates of the results on the page.
+let shown = null;
+
 async function run() {
   const actors = [...new Set($('handles').value.split(/[\s,]+/).map(cleanActor).filter(Boolean))];
   const from = $('from').value, to = $('to').value;
@@ -272,7 +292,7 @@ async function run() {
   if (!actors.length || !from || !to || from > to) { status.textContent = 'Enter at least one handle and a valid date range.'; return; }
   const range = $('range').value;
   // A preset stays relative in the link ("last 6 months"); custom dates are written out.
-  history.replaceState(null, '', '?' + new URLSearchParams({ handles: actors.join(','), ...(range ? { range } : { from, to }) }));
+  remember(actors, range, from, to);
   $('go').disabled = true;
   const controller = new AbortController();
   startRun(controller.signal, n => { $('progress').textContent = `${n} requests sent`; });
@@ -289,6 +309,7 @@ async function run() {
       status.textContent = `Reading posts by @${account.handle}…`;
       const posts = await fetchPosts(account, from, to, n => { $('progress').textContent = `${requestCount()} requests sent, ${n} posts read from @${account.handle}`; });
       results.push({ handle: account.handle, posts, summary: summarize(posts) });
+      shown = [from, to];
       render(from, to);
     } catch (e) {
       if (e instanceof Halt) { halted = e.message; break; }
@@ -319,6 +340,14 @@ if (params.get('from') || params.get('to')) {
 }
 $('range').addEventListener('change', () => applyRange($('range').value));
 for (const id of ['from', 'to']) $(id).addEventListener('input', () => { $('range').value = ''; });
+$('videos').checked = params.get('videos') === '1';
+// Ticking the box recounts what was already read: no new requests.
+$('videos').addEventListener('change', () => {
+  const now = new URLSearchParams(location.search);
+  if ($('videos').checked) now.set('videos', '1'); else now.delete('videos');
+  history.replaceState(null, '', now.size ? `?${now}` : location.pathname);
+  if (shown) render(...shown);
+});
 $('handles').value = (params.get('handles') || '').replaceAll(',', ' ');
 let drawnWidth = 0;
 new ResizeObserver(() => {

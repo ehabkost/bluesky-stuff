@@ -1,6 +1,6 @@
-import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=863de6a255';
-import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, mentionPieces, followedAt, postUrl } from './context.js?v=863de6a255';
-import { typeahead } from '../alt-text/typeahead.js?v=863de6a255';
+import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=c802a786e4';
+import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, mentionPieces, followedAt, postUrl } from './context.js?v=c802a786e4';
+import { typeahead } from '../alt-text/typeahead.js?v=c802a786e4';
 
 const APPVIEW = 'https://public.api.bsky.app';
 const BATCH = 25;
