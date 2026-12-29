@@ -1,5 +1,6 @@
 import { cleanActor, identify, getJson } from '../alt-text/analyze.js';
 import { COLLECTIONS, keyWindow, beforeBlock, postUrl } from './context.js';
+import { typeahead } from '../alt-text/typeahead.js';
 
 const APPVIEW = 'https://public.api.bsky.app';
 const BATCH = 25;
@@ -134,5 +135,7 @@ async function run() {
   }
 }
 
+typeahead($('handle'));
+typeahead($('also'));
 $('form').addEventListener('submit', e => { e.preventDefault(); run(); });
 $('more').addEventListener('click', showMore);

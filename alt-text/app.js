@@ -1,4 +1,5 @@
 import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv } from './analyze.js';
+import { typeahead } from './typeahead.js';
 
 const $ = id => document.getElementById(id);
 // 'month', or 'quarter' for ranges too long to chart by month.
@@ -316,5 +317,6 @@ new ResizeObserver(() => {
   const width = pageWidth();
   if (width !== drawnWidth) { drawnWidth = width; redraw.forEach(draw => draw()); }
 }).observe($('results'));
+typeahead($('handles'));
 $('form').addEventListener('submit', e => { e.preventDefault(); run(); });
 if (params.get('handles')) run();

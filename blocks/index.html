@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https:; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https:; img-src https://cdn.bsky.app; style-src 'self' 'unsafe-inline'">
 <title>Before the block, for Bluesky</title>
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; background: light-dark(#fff, #121212); color: light-dark(#191919, #eee); }
@@ -17,6 +17,16 @@
   ul { padding-left: 1.2rem; }
   blockquote { margin: 0 0 1rem; padding-left: .75rem; border-left: 3px solid #8886; white-space: pre-wrap; }
   a { color: light-dark(#0a55b8, #8ab8ff); }
+  .combo { position: relative; display: block; }
+  .combo input { width: 100%; box-sizing: border-box; }
+  .suggestions { position: absolute; left: 0; right: 0; top: 100%; z-index: 1; margin: 2px 0 0; padding: 0; list-style: none;
+    max-height: 20rem; overflow-y: auto; background: light-dark(#fff, #1e1e1e); border: 1px solid #8888; border-radius: 6px; }
+  .suggestions[hidden] { display: none; }
+  .suggestions li { display: flex; gap: .5rem; align-items: center; padding: .35rem .5rem; cursor: pointer; line-height: 1.25; overflow-wrap: anywhere; }
+  .suggestions li:hover, .suggestions li[aria-selected=true] { background: light-dark(#dbe8ff, #2b3f63); }
+  .suggestions img { border-radius: 50%; flex: none; background: #8884; }
+  .suggestions span { display: flex; flex-direction: column; min-width: 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
