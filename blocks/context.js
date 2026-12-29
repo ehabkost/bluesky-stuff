@@ -1,5 +1,5 @@
 // What a blocked account did publicly before the block. No DOM, no network.
-import { tidFor } from '../alt-text/analyze.js?v=42c158c0e1';
+import { tidFor } from '../alt-text/analyze.js?v=f74494b9de';
 
 export const COLLECTIONS = ['app.bsky.feed.post', 'app.bsky.feed.repost'];
 const SKEW = 5 * 60000; // the clocks of the two records may disagree
@@ -49,7 +49,8 @@ export async function* newestFirst(streams) {
 }
 
 // From records newest first: the last `aimed` aimed at a watched account and the last `latest` of
-// any kind made before the block, both returned oldest first. Stops reading once it has them.
+// any kind made before the block, both returned oldest first. With `want.days`, posts older than that
+// no longer count as aimed. Stops reading once there is nothing left to look for.
 export async function collect(records, blockedAt, watched, want) {
   const aimed = [], latest = [];
   let oldest = null;
@@ -59,9 +60,11 @@ export async function collect(records, blockedAt, watched, want) {
       const time = new Date(value.createdAt);
       if (!(blockedAt - time >= -SKEW)) continue;
       oldest = time;
+      const tooOld = want.days > 0 && blockedAt - time > want.days * 86400000;
+      if (tooOld && latest.length >= want.latest) break;
       const item = { uri, time, text: value.text ?? '' };
       if (latest.length < want.latest) latest.push({ ...item, ...describe(collection, value) });
-      const hit = aimed.length < want.aimed && classify(collection, value, watched);
+      const hit = !tooOld && aimed.length < want.aimed && classify(collection, value, watched);
       if (hit) aimed.push({ ...item, ...hit });
       if (full()) break;
     }

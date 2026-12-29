@@ -1,6 +1,6 @@
-import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=42c158c0e1';
-import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, postUrl } from './context.js?v=42c158c0e1';
-import { typeahead } from '../alt-text/typeahead.js?v=42c158c0e1';
+import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=f74494b9de';
+import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, postUrl } from './context.js?v=f74494b9de';
+import { typeahead } from '../alt-text/typeahead.js?v=f74494b9de';
 
 const APPVIEW = 'https://public.api.bsky.app';
 const BATCH = 25;
@@ -100,10 +100,11 @@ async function entry(block, profile, { watched, names, want }) {
     const cursor = startKey(blockedAt);
     const all = newestFirst(COLLECTIONS.map(c => records(account, c, cursor, budget)));
     const { aimed, latest, oldest } = await collect(all, blockedAt, watched, want);
+    const within = want.days ? ` in the ${want.days} day${want.days > 1 ? 's' : ''} before the block` : '';
     const short = budget.cut && aimed.length < want.aimed
       ? ` Only part of the history was searched${oldest ? `, back to ${when(oldest).slice(0, 10)}` : ''}.` : '';
     if (want.aimed) {
-      part('Last posts aimed at the listed accounts', aimed, 'None found.');
+      part(`Last posts aimed at the listed accounts${within}`, aimed, `None found${within}.`);
       if (short) box.append(el('p', {}, short.trim()));
     }
     if (want.latest) part('Last posts before the block, to anyone', latest, 'No public posts or reposts found.');
@@ -143,8 +144,14 @@ async function showMore() {
 async function run() {
   const actor = cleanActor($('handle').value);
   const also = $('also').value.split(/[\s,]+/).map(cleanActor).filter(Boolean);
-  const want = { aimed: Number($('aimed').value), latest: Number($('latest').value) };
+  // An empty box means no limit on how far back to look (0 here).
+  const limit = $('days').value.trim();
+  const want = { aimed: Number($('aimed').value), latest: Number($('latest').value), days: Number(limit) };
   const fine = n => Number.isInteger(n) && n >= 0 && n <= 50;
+  if (limit && !(Number.isInteger(want.days) && want.days >= 1 && want.days <= 3650)) {
+    $('status').textContent = 'Enter a number of days from 1 to 3650, or leave it empty for no limit.';
+    return;
+  }
   if (!actor || !fine(want.aimed) || !fine(want.latest) || !(want.aimed + want.latest)) {
     $('status').textContent = 'Enter a handle, and numbers of posts from 0 to 50, not both zero.';
     return;

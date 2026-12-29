@@ -36,6 +36,11 @@ test('takes the last few before the block and stops reading', async () => {
   assert.deepEqual(found.latest.map(f => [f.uri.slice(-1), f.kind]), [['7', 'replied to'], ['8', 'posted']]);
   assert.deepEqual(found.aimed.map(f => f.uri.slice(-1)), ['6']);
   assert.equal(read, 4);
+  // With a 3 day limit the old post no longer counts, and reading stops at the first one too old.
+  read = 0;
+  const recent = await collect(records(), blocked, watched, { aimed: 1, latest: 2, days: 3 });
+  assert.deepEqual(recent.aimed, []);
+  assert.equal(read, 4);
   assert.equal(howLongBefore(new Date('2025-04-09T12:00:00Z'), blocked), '1 hours');
   assert.equal(howLongBefore(new Date('2025-04-01T13:00:00Z'), blocked), '8 days');
   assert.equal(postUrl(mine), 'https://bsky.app/profile/did:plc:me/post/1');
