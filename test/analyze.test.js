@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tidFor, mediaOf, summarize, monthsBetween, cleanActor, toCsv } from '../alt-text/analyze.js';
+import { tidFor, mediaOf, summarize, monthsBetween, cleanActor, toCsv, rangeFor, byQuarter } from '../alt-text/analyze.js';
 
 const images = (...alts) => ({ embed: { $type: 'app.bsky.embed.images', images: alts.map(alt => ({ alt })) } });
 
@@ -31,4 +31,19 @@ test('helpers', () => {
   assert.equal(cleanActor(' @example.org '), 'example.org');
   assert.match(toCsv([{ handle: '=x', posts: [] }]), /^"account"/);
   assert.match(toCsv([{ handle: '=x', posts: [{ time: 't', kind: 'image', withAlt: 0, total: 1, url: 'u' }] }]), /"'=x"/);
+});
+
+test('preset ranges', () => {
+  const today = new Date('2026-08-31T12:00:00Z');
+  assert.deepEqual(rangeFor('30d', today), ['2026-08-02', '2026-08-31']);
+  assert.deepEqual(rangeFor('6m', today), ['2026-03-01', '2026-08-31']);
+  assert.deepEqual(rangeFor('2y', today), ['2024-09-01', '2026-08-31']);
+  assert.deepEqual(rangeFor('year', today), ['2026-01-01', '2026-08-31']);
+  assert.deepEqual(rangeFor('lastyear', today), ['2025-01-01', '2025-12-31']);
+  assert.equal(rangeFor('nope', today), null);
+});
+
+test('groups months into quarters', () => {
+  assert.deepEqual(byQuarter({ '2025-01': { all: 1, missing: 0 }, '2025-03': { all: 2, missing: 1 }, '2025-04': { all: 0, missing: 4 } }),
+    { '2025-Q1': { all: 3, missing: 1 }, '2025-Q2': { all: 0, missing: 4 } });
 });

@@ -1,6 +1,8 @@
-import { cleanActor, identify, fetchPosts, summarize, monthsBetween, toCsv } from './analyze.js';
+import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv } from './analyze.js';
 
 const $ = id => document.getElementById(id);
+// 'month', or 'quarter' for ranges too long to chart by month.
+let unit = 'month';
 const SVG = 'http://www.w3.org/2000/svg';
 let results = [];
 
@@ -36,9 +38,9 @@ const monthCell = m => m ? share(m.all, m.all + m.missing) : 'no image posts';
 // The chart in words: its text alternative, and alt text for whoever posts the PNG.
 function describeAccount(r, months) {
   const { all, posts } = r.summary.image;
-  return `Bar chart of image posts per month by @${r.handle}, ${months[0]} to ${months.at(-1)}. `
-    + `${all} of ${posts} have alt text on every image. By month, with alt text out of all image posts: `
-    + months.filter(k => r.summary.months[k]).map(k => `${k} ${r.summary.months[k].all} of ${r.summary.months[k].all + r.summary.months[k].missing}`).join('; ') + '.';
+  return `Bar chart of image posts per ${unit} by @${r.handle}, ${months[0]} to ${months.at(-1)}. `
+    + `${all} of ${posts} have alt text on every image. By ${unit}, with alt text out of all image posts: `
+    + months.filter(k => r.periods[k]).map(k => `${k} ${r.periods[k].all} of ${r.periods[k].all + r.periods[k].missing}`).join('; ') + '.';
 }
 const describeOverall = accounts => 'Bar chart comparing the share of image posts with alt text on every image. '
   + accounts.map(r => `@${r.handle}: ${r.summary.image.posts ? share(r.summary.image.all, r.summary.image.posts) : 'no image posts'}`).join('; ') + '.';
@@ -75,7 +77,7 @@ function chart(result, months, top) {
   pattern.append(svg('rect', { width: 6, height: 6, fill: '#f47230' }), svg('rect', { width: 2, height: 6, fill: '#7a2e00' }));
   root.append(pattern);
   months.forEach((key, i) => {
-    const m = result.summary.months[key] ?? { all: 0, missing: 0 };
+    const m = result.periods[key] ?? { all: 0, missing: 0 };
     const x = left + i * step + (step - bar) / 2;
     const total = m.all + m.missing;
     const add = (from, to, fill, label) => {
@@ -87,9 +89,9 @@ function chart(result, months, top) {
     add(0, m.all, '#257de0', `${m.all} with alt text on every image`);
     add(m.all, total, `url(#${hatch})`, `${m.missing} missing some or all`);
     if (total) root.append(svg('text', { x: x + bar / 2, y: y(total) - 4, 'text-anchor': 'middle', fill: 'currentColor' }, `${Math.round(100 * m.all / total)}%`));
-    const month = new Date(`${key}-01T00:00:00Z`).toLocaleString('en', { month: 'short', timeZone: 'UTC' });
+    const month = unit === 'quarter' ? key.slice(5) : new Date(`${key}-01T00:00:00Z`).toLocaleString('en', { month: 'short', timeZone: 'UTC' });
     root.append(svg('text', { x: x + bar / 2, y: base + 14, 'text-anchor': 'middle', fill: 'currentColor' }, month));
-    if (i === 0 || key.endsWith('-01')) root.append(svg('text', { x, y: base + 30, fill: 'currentColor', 'font-weight': 600 }, key.slice(0, 4)));
+    if (i === 0 || key.endsWith('-01') || key.endsWith('-Q1')) root.append(svg('text', { x, y: base + 30, fill: 'currentColor', 'font-weight': 600 }, key.slice(0, 4)));
   });
   return root;
 }
@@ -147,10 +149,10 @@ function comparison(months, top) {
   return el('section', { 'aria-labelledby': 'comparison' }, el('h2', { id: 'comparison' }, 'Comparison'),
     el('p', {}, 'Each chart is described in text for screen readers. The same figures are in the summary table and the monthly table.'),
     ...part('Image posts with alt text on every image', overallChart(results), 'alt-text-comparison', describeOverall(results)),
-    ...part('Image posts per month, by account', stackedChart(results, months, top), 'alt-text-by-month', describeStacked(results, months)),
-    el('details', {}, el('summary', {}, 'Monthly figures for all accounts as a table'),
-      table('Image posts with alt text, by month and account', ['Month', ...results.map(r => `@${r.handle}`)],
-        months.map(k => [k, ...results.map(r => monthCell(r.summary.months[k]))]))));
+    ...part(`Image posts per ${unit}, by account`, stackedChart(results, months, top), 'alt-text-by-month', describeStacked(results, months)),
+    el('details', {}, el('summary', {}, `Figures by ${unit} for all accounts as a table`),
+      table(`Image posts with alt text, by ${unit} and account`, [unit === 'month' ? 'Month' : 'Quarter', ...results.map(r => `@${r.handle}`)],
+        months.map(k => [k, ...results.map(r => monthCell(r.periods[k]))]))));
 }
 
 function download(name, blob) {
@@ -188,9 +190,17 @@ function render(from, to) {
       `@${r.handle}`, ratio(r.summary.image.all, r.summary.image.posts),
       ratio(r.summary.image.withAlt, r.summary.image.items), ratio(r.summary.video.withAlt, r.summary.video.posts)])),
     csv);
-  const months = monthsBetween(from, to);
+  let months = monthsBetween(from, to);
+  unit = months.length > 24 ? 'quarter' : 'month';
+  for (const r of results) r.periods = unit === 'quarter' ? byQuarter(r.summary.months) : r.summary.months;
+  if (unit === 'quarter') months = [...new Set(months.map(k => `${k.slice(0, 4)}-Q${Math.ceil(Number(k.slice(5)) / 3)}`))];
+  // "All time" starts long before most accounts did: drop the empty stretch at the start.
+  if ($('range').value === 'all') {
+    const first = months.findIndex(k => results.some(r => r.periods[k]));
+    if (first > 0) months = months.slice(first);
+  }
   // One scale for all accounts, so their charts can be compared.
-  const most = Math.max(4, ...results.flatMap(r => Object.values(r.summary.months).map(m => m.all + m.missing)));
+  const most = Math.max(4, ...results.flatMap(r => Object.values(r.periods).map(m => m.all + m.missing)));
   const top = Math.ceil(most / 4) * 4;
   const several = results.length > 1;
   if (several) out.append(comparison(months, top));
@@ -198,16 +208,16 @@ function render(from, to) {
     out.append(el('h2', {}, `@${r.handle}`));
     if (!several) {
       const node = chart(r, months, top);
-      const title = `@${r.handle}: image posts per month (blue: all alt text, striped orange: missing)`;
+      const title = `@${r.handle}: image posts per ${unit} (blue: all alt text, striped orange: missing)`;
       out.append(el('p', { class: 'legend' }, el('span', { class: 'key all', 'aria-hidden': 'true' }), 'All images have alt text (blue) ',
           el('span', { class: 'key missing', 'aria-hidden': 'true' }), 'Some or all missing (striped orange)'),
-        scrollable(`Monthly chart for @${r.handle}`, node),
+        scrollable(`Chart by ${unit} for @${r.handle}`, node),
         chartButtons(node, `alt-text-${r.handle}`, title, describeAccount(r, months)));
     }
     out.append(
-      el('details', {}, el('summary', {}, `Monthly figures for @${r.handle} as a table`),
-        table(`Image posts by @${r.handle} with alt text on every image`, ['Month', 'With alt text'],
-          months.map(k => [k, monthCell(r.summary.months[k])]))));
+      el('details', {}, el('summary', {}, `Figures by ${unit} for @${r.handle} as a table`),
+        table(`Image posts by @${r.handle} with alt text on every image`, [unit === 'month' ? 'Month' : 'Quarter', 'With alt text'],
+          months.map(k => [k, monthCell(r.periods[k])]))));
     const missing = r.posts.filter(p => p.withAlt < p.total);
     if (missing.length) {
       out.append(el('details', {}, el('summary', {}, `${missing.length} posts by @${r.handle} missing alt text`),
@@ -226,7 +236,9 @@ async function run() {
   const from = $('from').value, to = $('to').value;
   const status = $('status');
   if (!actors.length || !from || !to || from > to) { status.textContent = 'Enter at least one handle and a valid date range.'; return; }
-  history.replaceState(null, '', '?' + new URLSearchParams({ handles: actors.join(','), from, to }));
+  const range = $('range').value;
+  // A preset stays relative in the link ("last 6 months"); custom dates are written out.
+  history.replaceState(null, '', '?' + new URLSearchParams({ handles: actors.join(','), ...(range ? { range } : { from, to }) }));
   $('go').disabled = true;
   results = [];
   $('results').replaceChildren();
@@ -250,9 +262,21 @@ async function run() {
 }
 
 const params = new URLSearchParams(location.search);
-const today = new Date().toISOString().slice(0, 10);
-$('to').value = params.get('to') || today;
-$('from').value = params.get('from') || `${today.slice(0, 4) - 1}-01-01`;
+$('range').append(...RANGES.map(([value, label]) => el('option', { value }, label)), el('option', { value: '' }, 'Custom dates'));
+function applyRange(range) {
+  const dates = rangeFor(range);
+  if (dates) [$('from').value, $('to').value] = dates;
+}
+if (params.get('from') || params.get('to')) {
+  $('range').value = '';
+  $('from').value = params.get('from') || rangeFor('all')[0];
+  $('to').value = params.get('to') || rangeFor('all')[1];
+} else {
+  $('range').value = rangeFor(params.get('range')) ? params.get('range') : '12m';
+  applyRange($('range').value);
+}
+$('range').addEventListener('change', () => applyRange($('range').value));
+for (const id of ['from', 'to']) $(id).addEventListener('input', () => { $('range').value = ''; });
 $('handles').value = (params.get('handles') || '').replaceAll(',', ' ');
 $('form').addEventListener('submit', e => { e.preventDefault(); run(); });
 if (params.get('handles')) run();

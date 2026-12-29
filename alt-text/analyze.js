@@ -50,6 +50,42 @@ export function monthsBetween(from, to) {
   }
 }
 
+// Preset time ranges, as [value, label].
+export const RANGES = [['30d', 'Last 30 days'], ['3m', 'Last 3 months'], ['6m', 'Last 6 months'], ['12m', 'Last 12 months'],
+  ['year', 'This year'], ['lastyear', 'Last year'], ['2y', 'Last 2 years'], ['5y', 'Last 5 years'], ['all', 'All time']];
+
+// [from, to] as "YYYY-MM-DD" (UTC) for a preset, ending today. null for an unknown value.
+export function rangeFor(range, today = new Date()) {
+  const day = d => d.toISOString().slice(0, 10);
+  const y = today.getUTCFullYear(), m = today.getUTCMonth(), d = today.getUTCDate();
+  // The day after the same date n months ago; a date that month lacks becomes its last day.
+  const monthsAgo = n => {
+    const last = new Date(Date.UTC(y, m - n + 1, 0)).getUTCDate();
+    return day(new Date(Date.UTC(y, m - n, Math.min(d, last) + 1)));
+  };
+  const to = day(today);
+  const months = { '3m': 3, '6m': 6, '12m': 12, '2y': 24, '5y': 60 }[range];
+  if (months) return [monthsAgo(months), to];
+  if (range === '30d') return [day(new Date(Date.UTC(y, m, d - 29))), to];
+  if (range === 'year') return [`${y}-01-01`, to];
+  if (range === 'lastyear') return [`${y - 1}-01-01`, `${y - 1}-12-31`];
+  // Bluesky's first posts are from late 2022.
+  if (range === 'all') return ['2022-11-01', to];
+  return null;
+}
+
+// Monthly counts added up by quarter, keyed "YYYY-Qn".
+export function byQuarter(months) {
+  const out = {};
+  for (const [key, m] of Object.entries(months)) {
+    const q = `${key.slice(0, 4)}-Q${Math.ceil(Number(key.slice(5)) / 3)}`;
+    out[q] ??= { all: 0, missing: 0 };
+    out[q].all += m.all;
+    out[q].missing += m.missing;
+  }
+  return out;
+}
+
 export function cleanActor(input) {
   return input.trim().replace(/^.*\/profile\//, '').split('/')[0].replace(/^@/, '');
 }
