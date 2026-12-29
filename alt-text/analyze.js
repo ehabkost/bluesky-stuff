@@ -90,7 +90,7 @@ export function cleanActor(input) {
   return input.trim().replace(/^.*\/profile\//, '').split('/')[0].replace(/^@/, '');
 }
 
-async function getJson(url, params) {
+export async function getJson(url, params) {
   const u = new URL(url);
   for (const [k, v] of Object.entries(params ?? {})) u.searchParams.set(k, v);
   const res = await fetch(u);

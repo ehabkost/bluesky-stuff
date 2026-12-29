@@ -1,16 +1,25 @@
 # bluesky-stuff
 
-## [alt-text](alt-text/): Bluesky alt text checker
+## [alt-text](alt-text/): Alt text checker for Bluesky
 
 A browser-only page showing how often accounts add alt text to their images and videos: totals,
 charts comparing accounts, a monthly chart per account, the posts missing it, CSV and PNG export. It reads public atproto data directly
 from the browser; no login, no server.
 
-Run it locally (it uses JavaScript modules, so it needs a web server, not `file://`):
+## [blocks](blocks/): Before the block, for Bluesky
 
-    python3 -m http.server -d alt-text
+For each individual block an account has made, what the blocked account publicly posted or reposted at
+it in the days before. It is context, not the reason for a block. Results are not saved, exported or
+put in the address, and accounts that ask not to be shown to logged-out visitors are left out.
 
-then open http://localhost:8000. A link like `?handles=example.org&from=2026-01-01&to=2026-12-31`
+## Running locally
+
+The pages use JavaScript modules, so they need a web server, not `file://`:
+
+    python3 -m http.server
+
+then open http://localhost:8000/alt-text/ or http://localhost:8000/blocks/. For the
+checker, a link like `?handles=example.org&from=2026-01-01&to=2026-12-31`
 runs a check directly.
 
 Tests: `npm test` (Node 18+, no dependencies).
