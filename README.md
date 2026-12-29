@@ -14,7 +14,8 @@ Code: [blocks/](blocks/)
 
 For each individual block an account has made, what the blocked account publicly posted or reposted at
 it in the days before. It is context, not the reason for a block. Results are not saved, exported or
-put in the address, and accounts that ask not to be shown to logged-out visitors are left out.
+put in the address. For accounts that ask not to be shown to logged-out visitors, only times and links
+appear: no name or post text.
 
 **Do not use it to harass, target or pile onto anyone, or to get others to.**
 

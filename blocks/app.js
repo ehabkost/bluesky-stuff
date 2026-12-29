@@ -60,9 +60,12 @@ async function entry(block, profile, { watched, names, days }) {
   const box = el('article', {});
   const note = (heading, text) => { box.append(el('h3', {}, `${heading}: ${title}`), el('p', {}, text)); return box; };
   if (!profile) return note('Unavailable account', 'This account is gone or suspended, so nothing of it is shown.');
-  if (hidden(profile)) return note('Account not shown', 'This account asks not to be shown to people who are not logged in.');
-  const name = `@${profile.handle}`;
-  box.append(el('h3', {}, `${name}: ${title}`));
+  // For an account that asks not to be shown to logged-out visitors: times and links only, no name or
+  // text. Bluesky itself shows its posts only to people who are signed in.
+  const secret = hidden(profile);
+  const name = secret ? 'this account' : `@${profile.handle}`;
+  box.append(el('h3', {}, `${secret ? 'Account not shown' : name}: ${title}`));
+  if (secret) box.append(el('p', {}, 'This account asks not to be shown to people who are not logged in, so only times and links appear. Its posts open only if you are signed in to Bluesky.'));
   try {
     const account = await identify(block.value.subject);
     const { newest, oldest } = keyWindow(blockedAt, days);
@@ -80,8 +83,8 @@ async function entry(block, profile, { watched, names, days }) {
       const target = f.target ? names[f.target.replace('at://', '').split('/')[0]] : null;
       const item = el('li', {}, el('p', {}, `${when(f.time)}, ${hours} hours before: ${name} ${f.kind} ${target ?? 'a listed account'}. `,
         f.kind === 'reposted' ? link(postUrl(f.target), 'Open the reposted post') : link(postUrl(f.uri), 'Open this post'),
-        ...(f.kind !== 'reposted' && f.target ? [' · ', link(postUrl(f.target), 'Open what it answered or quoted')] : [])));
-      if (f.text) item.append(el('blockquote', {}, f.text));
+        ...(!secret && f.kind !== 'reposted' && f.target ? [' · ', link(postUrl(f.target), 'Open what it answered or quoted')] : [])));
+      if (f.text && !secret) item.append(el('blockquote', {}, f.text));
       return item;
     })));
   } catch (e) {
