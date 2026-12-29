@@ -1,4 +1,4 @@
-import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv } from './analyze.js';
+import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv, startRun, requestCount, Halt } from './analyze.js';
 import { typeahead } from './typeahead.js';
 
 const $ = id => document.getElementById(id);
@@ -274,6 +274,11 @@ async function run() {
   // A preset stays relative in the link ("last 6 months"); custom dates are written out.
   history.replaceState(null, '', '?' + new URLSearchParams({ handles: actors.join(','), ...(range ? { range } : { from, to }) }));
   $('go').disabled = true;
+  const controller = new AbortController();
+  startRun(controller.signal, n => { $('progress').textContent = `${n} requests sent`; });
+  $('stop').onclick = () => controller.abort();
+  $('stop').hidden = false;
+  let halted = '';
   results = [];
   $('results').replaceChildren();
   const errors = [];
@@ -282,16 +287,19 @@ async function run() {
       status.textContent = `Looking up ${actor}…`;
       const account = await identify(actor);
       status.textContent = `Reading posts by @${account.handle}…`;
-      const posts = await fetchPosts(account, from, to, n => { $('progress').textContent = `${n} posts read`; });
+      const posts = await fetchPosts(account, from, to, n => { $('progress').textContent = `${requestCount()} requests sent, ${n} posts read from @${account.handle}`; });
       results.push({ handle: account.handle, posts, summary: summarize(posts) });
       render(from, to);
     } catch (e) {
+      if (e instanceof Halt) { halted = e.message; break; }
       errors.push(`${actor}: ${e.message}`);
     }
   }
-  $('progress').textContent = '';
-  status.textContent = [errors.length ? `Could not check ${errors.join('; ')}.` : '',
-    results.length ? `Done: results for ${results.length} account${results.length > 1 ? 's' : ''} are below.` : ''].join(' ').trim();
+  $('progress').textContent = `${requestCount()} requests sent`;
+  if ($('stop') === document.activeElement) $('handles').focus();
+  $('stop').hidden = true;
+  status.textContent = [halted && `${halted} Only accounts read completely are shown.`, errors.length ? `Could not check ${errors.join('; ')}.` : '',
+    results.length ? `${halted ? 'Partial' : 'Done'}: results for ${results.length} account${results.length > 1 ? 's' : ''} are below.` : ''].join(' ').trim();
   $('go').disabled = false;
 }
 

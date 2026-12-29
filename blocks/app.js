@@ -1,4 +1,4 @@
-import { cleanActor, identify, getJson } from '../alt-text/analyze.js';
+import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js';
 import { COLLECTIONS, keyWindow, beforeBlock, postUrl } from './context.js';
 import { typeahead } from '../alt-text/typeahead.js';
 
@@ -34,11 +34,21 @@ async function listRecords(account, collection, cursor, keep) {
 
 // { did: profile } for the accounts Bluesky still serves; at most 25.
 async function profiles(dids) {
-  const u = new URL(`${APPVIEW}/xrpc/app.bsky.actor.getProfiles`);
-  for (const did of dids) u.searchParams.append('actors', did);
-  const res = await fetch(u);
-  if (!res.ok) throw new Error(`could not read profiles (HTTP ${res.status})`);
-  return Object.fromEntries((await res.json()).profiles.map(p => [p.did, p]));
+  const { profiles } = await getJson(`${APPVIEW}/xrpc/app.bsky.actor.getProfiles`, { actors: dids });
+  return Object.fromEntries(profiles.map(p => [p.did, p]));
+}
+
+// Show the Stop button while requests are being made.
+function begin() {
+  const controller = new AbortController();
+  startRun(controller.signal, n => { $('progress').textContent = `${n} requests sent`; });
+  $('stop').onclick = () => controller.abort();
+  $('stop').hidden = false;
+}
+function end() {
+  if ($('stop') === document.activeElement) $('go').focus();
+  $('stop').hidden = true;
+  $('go').disabled = false;
 }
 
 // The account's own setting "don't show me to people who are not logged in".
@@ -75,6 +85,7 @@ async function entry(block, profile, { watched, names, days }) {
       return item;
     })));
   } catch (e) {
+    if (e instanceof Halt) throw e;
     box.append(el('p', {}, `Could not read this account: ${e.message}`));
   }
   return box;
@@ -82,6 +93,7 @@ async function entry(block, profile, { watched, names, days }) {
 
 async function showMore() {
   const current = job;
+  begin();
   const batch = current.blocks.slice(current.shown, current.shown + BATCH);
   $('more').hidden = true;
   $('go').disabled = true;
@@ -92,14 +104,15 @@ async function showMore() {
       $('results').append(await entry(block, found[block.value.subject], current));
       current.shown++;
     }
+    $('progress').textContent = `${requestCount()} requests sent`;
     $('status').textContent = `Done: ${current.shown} of ${current.blocks.length} blocks shown, newest first.`;
   } catch (e) {
-    $('status').textContent = `Stopped: ${e.message}`;
+    $('status').textContent = `${e instanceof Halt ? e.message : `Stopped: ${e.message}`} ${current.shown} of ${current.blocks.length} blocks shown.`;
   }
   const left = current.blocks.length - current.shown;
   $('more').textContent = `Show ${Math.min(BATCH, left)} more`;
   $('more').hidden = !left;
-  $('go').disabled = false;
+  end();
 }
 
 async function run() {
@@ -110,6 +123,7 @@ async function run() {
   $('go').disabled = true;
   $('more').hidden = true;
   $('results').replaceChildren();
+  begin();
   try {
     $('status').textContent = `Looking up ${actor}…`;
     const account = await identify(actor);
@@ -123,19 +137,19 @@ async function run() {
     blocks.sort((a, b) => String(b.value.createdAt).localeCompare(String(a.value.createdAt)));
     if (!blocks.length) {
       $('status').textContent = `@${account.handle} has no individual blocks.`;
-      $('go').disabled = false;
+      end();
       return;
     }
     $('results').append(el('h2', {}, `What happened before blocks by @${account.handle}`));
     job = { blocks, shown: 0, watched: new Set(Object.keys(names)), names, days };
     await showMore();
   } catch (e) {
-    $('status').textContent = `Could not check: ${e.message}`;
-    $('go').disabled = false;
+    $('status').textContent = e instanceof Halt ? e.message : `Could not check: ${e.message}`;
+    end();
   }
 }
 
 typeahead($('handle'));
 typeahead($('also'));
 $('form').addEventListener('submit', e => { e.preventDefault(); run(); });
-$('more').addEventListener('click', showMore);
+$('more').addEventListener('click', () => { job && showMore(); });

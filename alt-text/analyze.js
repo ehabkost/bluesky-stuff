@@ -90,15 +90,46 @@ export function cleanActor(input) {
   return input.trim().replace(/^.*\/profile\//, '').split('/')[0].replace(/^@/, '');
 }
 
+// Requests are spaced to stay under 10 a second (Bluesky's data servers allow 3000 per 5 minutes per
+// IP address), and everything stops when a server says to slow down or the person presses Stop.
+const GAP_MS = 150;
+const RESERVE = 300; // leave this much of a server's budget for the person's other Bluesky apps
+let run = { signal: undefined, count: 0, next: 0, onRequest: () => {} };
+
+export class Halt extends Error {}
+
+export function startRun(signal, onRequest = () => {}) {
+  run = { signal, count: 0, next: 0, onRequest };
+}
+export const requestCount = () => run.count;
+
+const stopped = () => new Halt('Stopped.');
+const limited = headers => {
+  const reset = Number(headers.get('ratelimit-reset'));
+  const until = reset ? `after ${new Date(reset * 1000).toISOString().slice(11, 16)} UTC` : 'in a few minutes';
+  return new Halt(`Stopped: the server's limit on requests is reached. Try again ${until}.`);
+};
+
 export async function getJson(url, params) {
   const u = new URL(url);
-  for (const [k, v] of Object.entries(params ?? {})) u.searchParams.set(k, v);
-  const res = await fetch(u);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.message || body.error || `HTTP ${res.status}`);
+  for (const [k, v] of Object.entries(params ?? {})) for (const item of [v].flat()) u.searchParams.append(k, item);
+  const wait = run.next - Date.now();
+  run.next = Math.max(run.next, Date.now()) + GAP_MS;
+  if (wait > 0) await new Promise(done => setTimeout(done, wait));
+  if (run.signal?.aborted) throw stopped();
+  run.onRequest(++run.count);
+  let res, body;
+  try {
+    res = await fetch(u, { signal: run.signal });
+    if (res.status === 429) throw limited(res.headers);
+    body = await res.json().catch(e => { if (res.ok) throw e; return {}; });
+  } catch (e) {
+    throw run.signal?.aborted ? stopped() : e;
   }
-  return res.json();
+  if (!res.ok) throw new Error(body.message || body.error || `HTTP ${res.status}`);
+  const left = res.headers.get('ratelimit-remaining');
+  if (left !== null && Number(left) < Math.min(RESERVE, Number(res.headers.get('ratelimit-limit')) / 10)) throw limited(res.headers);
+  return body;
 }
 
 export async function identify(actor) {
