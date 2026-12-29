@@ -8,8 +8,16 @@ export function lastWord(value) {
   return { before: value.slice(0, value.length - word.length), word: word.replace(/^@/, '') };
 }
 
-// Accounts that ask not to be shown to logged-out visitors are not suggested.
-export const visible = actors => actors.filter(a => !a.labels?.some(l => l.val === '!no-unauthenticated' && l.src === a.did));
+// An account that asks not to be shown to logged-out visitors is suggested only to someone who has
+// typed its whole name (the handle, or the part before its first dot), and by its handle alone.
+export function visible(actors, word) {
+  const typed = word.toLowerCase();
+  return actors.flatMap(a => {
+    if (!a.labels?.some(l => l.val === '!no-unauthenticated' && l.src === a.did)) return [a];
+    const handle = a.handle.toLowerCase();
+    return typed === handle || typed === handle.split('.')[0] ? [{ did: a.did, handle: a.handle }] : [];
+  });
+}
 
 let debugging = false;
 
@@ -62,10 +70,11 @@ export function typeahead(input) {
       if (a.avatar) avatar.src = a.avatar;
       const name = make('span', {});
       const display = make('strong', {});
-      display.textContent = a.displayName || a.handle;
+      display.textContent = a.displayName || `@${a.handle}`;
       const handle = make('small', {});
       handle.textContent = `@${a.handle}`;
-      name.append(display, handle);
+      // With no display name the handle is the title, so don't say it twice.
+      name.append(display, ...(a.displayName ? [handle] : []));
       item.append(avatar, name);
       // Act on the touch itself: on iPhone Safari the keyboard can close and move the page before
       // a click arrives, which then misses. Cancelling the touchend keeps the keyboard up.
@@ -95,7 +104,7 @@ export function typeahead(input) {
     timer = setTimeout(async () => {
       try {
         const res = await fetch(`${SEARCH}?${new URLSearchParams({ q: word, limit: 8 })}`);
-        const found = res.ok ? visible((await res.json()).actors) : [];
+        const found = res.ok ? visible((await res.json()).actors, word) : [];
         if (request !== latest) return; // typed on since
         actors = found;
         show();
