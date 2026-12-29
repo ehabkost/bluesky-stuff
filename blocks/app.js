@@ -54,12 +54,26 @@ function end() {
 // The account's own setting "don't show me to people who are not logged in".
 const hidden = profile => profile.labels?.some(l => l.val === '!no-unauthenticated' && l.src === profile.did);
 
+// Blocks of accounts that are gone or suspended have nothing to show: each run of them is one line,
+// which opens to list the dates.
+function addGone(block) {
+  let group = $('results').lastElementChild;
+  if (!group?.classList.contains('gone')) {
+    group = el('details', { class: 'gone' }, el('summary', {}), el('ul', {}));
+    $('results').append(group);
+  }
+  const date = new Date(block.value.createdAt);
+  group.querySelector('ul').append(el('li', { 'data-day': when(date).slice(0, 10) }, `Block made ${when(date)}`));
+  const days = [...group.querySelectorAll('li')].map(li => li.dataset.day);
+  const newest = days[0], oldest = days.at(-1);
+  group.querySelector('summary').textContent = `${days.length} block${days.length > 1 ? 's' : ''} of accounts that are gone or suspended, `
+    + (newest === oldest ? newest : `${oldest} to ${newest}`);
+}
+
 async function entry(block, profile, { watched, names, days }) {
   const blockedAt = new Date(block.value.createdAt);
   const title = `Block made ${when(blockedAt)}`;
   const box = el('article', {});
-  const note = (heading, text) => { box.append(el('h3', {}, `${heading}: ${title}`), el('p', {}, text)); return box; };
-  if (!profile) return note('Unavailable account', 'This account is gone or suspended, so nothing of it is shown.');
   // For an account that asks not to be shown to logged-out visitors: times and links only, no name or
   // text. Bluesky itself shows its posts only to people who are signed in.
   const secret = hidden(profile);
@@ -104,7 +118,9 @@ async function showMore() {
     const found = await profiles(batch.map(b => b.value.subject));
     for (const block of batch) {
       $('status').textContent = `Reading block ${current.shown + 1} of ${current.blocks.length}…`;
-      $('results').append(await entry(block, found[block.value.subject], current));
+      const profile = found[block.value.subject];
+      if (profile) $('results').append(await entry(block, profile, current));
+      else addGone(block);
       current.shown++;
     }
     $('progress').textContent = `${requestCount()} requests sent`;
