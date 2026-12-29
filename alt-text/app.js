@@ -56,26 +56,108 @@ function chart(result, months, top) {
   return root;
 }
 
+// Fixed order, so an account keeps its color. More accounts than colors are left out of the lines.
+const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+
+function canvasSvg(width, height, label) {
+  return svg('svg', { xmlns: SVG, viewBox: `0 0 ${width} ${height}`, width, height, role: 'img', 'aria-label': label,
+    'font-family': 'system-ui, sans-serif', 'font-size': 12 });
+}
+
+// One horizontal bar per account: share of image posts with alt text on every image.
+function overallChart(accounts) {
+  const label = 190, plot = 420, row = 30;
+  const root = canvasSvg(label + plot + 130, accounts.length * row + 4, 'Share of image posts with alt text, by account');
+  accounts.forEach((r, i) => {
+    const { all, posts } = r.summary.image;
+    const y = i * row + 4, w = posts ? plot * all / posts : 0;
+    root.append(svg('text', { x: label - 8, y: y + 15, 'text-anchor': 'end', fill: '#777' }, `@${r.handle}`),
+      svg('rect', { x: label, y, width: plot, height: 22, fill: '#8882' }),
+      svg('rect', { x: label, y, width: w, height: 22, fill: COLORS[i % COLORS.length] }),
+      svg('text', { x: label + plot + 8, y: y + 15, fill: '#777' }, posts ? `${Math.round(100 * all / posts)}% (${all}/${posts})` : 'no image posts'));
+  });
+  return root;
+}
+
+// One line per account over the months. A month without image posts leaves a gap.
+function trendChart(accounts, months) {
+  const left = 40, plot = 220, step = Math.max(28, Math.min(70, 800 / months.length));
+  const width = Math.max(left + months.length * step + 12, 640);
+  const legendRows = Math.ceil(accounts.length / 3);
+  const top = legendRows * 20 + 14, base = top + plot;
+  const root = canvasSvg(width, base + 42, 'Monthly share of image posts with alt text, by account');
+  accounts.forEach((r, i) => {
+    const x = (i % 3) * (width / 3), y = Math.floor(i / 3) * 20 + 14;
+    root.append(svg('rect', { x, y: y - 10, width: 12, height: 12, rx: 2, fill: COLORS[i] }),
+      svg('text', { x: x + 18, y, fill: '#777' }, `@${r.handle}`));
+  });
+  const py = share => base - share * plot;
+  for (let i = 0; i <= 4; i++) {
+    root.append(svg('line', { x1: left, x2: width, y1: py(i / 4), y2: py(i / 4), class: 'grid', stroke: '#ccc' }),
+      svg('text', { x: left - 6, y: py(i / 4) + 4, 'text-anchor': 'end', fill: '#777' }, `${25 * i}%`));
+  }
+  const px = i => left + i * step + step / 2;
+  months.forEach((key, i) => {
+    const month = new Date(`${key}-01T00:00:00Z`).toLocaleString('en', { month: 'short', timeZone: 'UTC' });
+    root.append(svg('text', { x: px(i), y: base + 16, 'text-anchor': 'middle', fill: '#777' }, month));
+    if (i === 0 || key.endsWith('-01')) root.append(svg('text', { x: px(i) - step / 2, y: base + 34, fill: '#777', 'font-weight': 600 }, key.slice(0, 4)));
+  });
+  accounts.forEach((r, a) => {
+    let path = '', drawing = false;
+    const dots = [];
+    months.forEach((key, i) => {
+      const m = r.summary.months[key];
+      if (!m) { drawing = false; return; }
+      const share = m.all / (m.all + m.missing);
+      path += `${drawing ? 'L' : 'M'}${px(i)},${py(share)}`;
+      drawing = true;
+      const dot = svg('circle', { cx: px(i), cy: py(share), r: 4, fill: COLORS[a] });
+      dot.append(svg('title', {}, `@${r.handle}, ${key}: ${m.all} of ${m.all + m.missing} image posts (${Math.round(100 * share)}%)`));
+      dots.push(dot);
+    });
+    if (path) root.append(svg('path', { d: path, fill: 'none', stroke: COLORS[a], 'stroke-width': 2 }));
+    root.append(...dots);
+  });
+  return root;
+}
+
+function comparison(months) {
+  const shown = results.slice(0, COLORS.length);
+  const part = (title, node, file) => {
+    const png = el('button', { type: 'button' }, 'Save chart as PNG');
+    png.onclick = () => savePng(node, file, title);
+    return [el('h3', {}, title), el('div', { class: 'scroll' }, node), png];
+  };
+  const cell = m => m ? `${Math.round(100 * m.all / (m.all + m.missing))}% (${m.all}/${m.all + m.missing})` : '–';
+  return el('section', {}, el('h2', {}, 'Comparison'),
+    ...part('Image posts with alt text on every image', overallChart(results), 'alt-text-comparison'),
+    ...part('By month: share of image posts with alt text', trendChart(shown, months), 'alt-text-by-month'),
+    el('p', {}, el('small', {}, 'Months with few posts swing widely. Hover a point for the counts, or see the table.'
+      + (results.length > shown.length ? ` The monthly chart shows the first ${COLORS.length} accounts.` : ''))),
+    el('details', {}, el('summary', {}, 'Monthly figures as a table'),
+      table(['Month', ...results.map(r => `@${r.handle}`)], months.map(k => [k, ...results.map(r => cell(r.summary.months[k]))]))));
+}
+
 function download(name, blob) {
   const a = el('a', { href: URL.createObjectURL(blob), download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function savePng(node, handle) {
+function savePng(node, file, title) {
   const img = new Image();
   const w = Number(node.getAttribute('width')), h = Number(node.getAttribute('height'));
   img.onload = () => {
-    const canvas = el('canvas', { width: w * 2, height: (h + 24) * 2 });
+    const canvas = el('canvas', { width: w * 2, height: (h + 28) * 2 });
     const ctx = canvas.getContext('2d');
     ctx.scale(2, 2);
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, w, h + 24);
+    ctx.fillRect(0, 0, w, h + 28);
     ctx.fillStyle = '#191919';
     ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText(`@${handle}: alt text on image posts (blue: all, orange: missing)`, 8, 16, w - 16);
-    ctx.drawImage(img, 0, 24);
-    canvas.toBlob(blob => download(`alt-text-${handle}.png`, blob));
+    ctx.fillText(title, 8, 17, w - 16);
+    ctx.drawImage(img, 0, 28);
+    canvas.toBlob(blob => download(`${file}.png`, blob));
   };
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(node));
 }
@@ -92,13 +174,14 @@ function render(from, to) {
       ratio(r.summary.image.withAlt, r.summary.image.items), ratio(r.summary.video.withAlt, r.summary.video.posts)])),
     csv);
   const months = monthsBetween(from, to);
+  if (results.length > 1) out.append(comparison(months));
   // One scale for all accounts, so their charts can be compared.
   const most = Math.max(4, ...results.flatMap(r => Object.values(r.summary.months).map(m => m.all + m.missing)));
   const top = Math.ceil(most / 4) * 4;
   for (const r of results) {
     const node = chart(r, months, top);
     const png = el('button', { type: 'button' }, 'Save chart as PNG');
-    png.onclick = () => savePng(node, r.handle);
+    png.onclick = () => savePng(node, `alt-text-${r.handle}`, `@${r.handle}: image posts per month (blue: all alt text, orange: missing)`);
     out.append(el('h2', {}, `@${r.handle}`),
       el('p', { class: 'legend' }, el('span', { class: 'key all' }), 'All images have alt text ', el('span', { class: 'key missing' }), 'Some or all missing'),
       el('div', { class: 'scroll' }, node), png);
