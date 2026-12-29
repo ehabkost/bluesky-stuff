@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, newestFirst, collect, howLongBefore, mentionPieces, postUrl } from '../blocks/context.js';
+import { classify, newestFirst, collect, howLongBefore, mentionPieces, followedAt, replyToFollowed, postUrl } from '../blocks/context.js';
 
 const watched = new Set(['did:plc:me']);
 const mine = 'at://did:plc:me/app.bsky.feed.post/1', other = 'at://did:plc:x/app.bsky.feed.post/2';
@@ -50,4 +50,16 @@ test('finds mentions by their byte positions', () => {
   const facet = (byteStart, byteEnd) => ({ index: { byteStart, byteEnd }, features: [{ did: 'did:plc:me' }] });
   assert.deepEqual(mentionPieces('é @a.example!', [facet(3, 13)]), [{ text: 'é ' }, { text: '@a.example', did: 'did:plc:me' }, { text: '!' }]);
   assert.deepEqual(mentionPieces('hi', [facet(1, 99)]), [{ text: 'hi' }]);
+});
+
+test('finds replies to accounts followed by then', async () => {
+  const follow = (subject, createdAt) => ({ value: { subject, createdAt } });
+  const followed = followedAt([follow('did:plc:y', '2025-01-01T00:00:00Z'), follow('did:plc:late', '2026-01-01T00:00:00Z')], new Date('2025-04-09T13:00:00Z'));
+  assert.deepEqual([...followed], ['did:plc:y']);
+  const parent = 'at://did:plc:y/app.bsky.feed.post/1';
+  assert.equal(replyToFollowed(other, { reply: { parent: { uri: parent } } }, followed).target, parent);
+  assert.equal(replyToFollowed(parent, { reply: { parent: { uri: parent } } }, followed), null);
+  const found = await collect(stream(rec('3', '2025-04-09T12:00:00Z', parent), rec('2', '2025-04-08T12:00:00Z', other)),
+    new Date('2025-04-09T13:00:00Z'), watched, { aimed: 0, latest: 0, followed: 5 }, followed);
+  assert.deepEqual(found.replies.map(f => f.uri.slice(-1)), ['3']);
 });

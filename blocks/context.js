@@ -1,5 +1,5 @@
 // What a blocked account did publicly before the block. No DOM, no network.
-import { tidFor } from '../alt-text/analyze.js?v=ffbc546bf3';
+import { tidFor } from '../alt-text/analyze.js?v=863de6a255';
 
 export const COLLECTIONS = ['app.bsky.feed.post', 'app.bsky.feed.repost'];
 const SKEW = 5 * 60000; // the clocks of the two records may disagree
@@ -48,13 +48,23 @@ export async function* newestFirst(streams) {
   }
 }
 
+// The reply's parent if it was to one of the `followed` accounts (other than the writer), or null.
+export function replyToFollowed(uri, record, followed) {
+  const parent = record.reply?.parent?.uri;
+  return followed.has(didOf(parent)) && didOf(parent) !== didOf(uri) ? { kind: 'replied to', target: parent } : null;
+}
+
+// Who was followed when the block was made, from follow records that still exist.
+export const followedAt = (follows, time) => new Set(follows.filter(f => new Date(f.value.createdAt) <= time).map(f => f.value.subject));
+
 // From records newest first: the last `aimed` aimed at a watched account and the last `latest` of
 // any kind made before the block, both returned oldest first. With `want.days`, posts older than that
 // no longer count as aimed. Stops reading once there is nothing left to look for.
-export async function collect(records, blockedAt, watched, want) {
-  const aimed = [], latest = [];
+export async function collect(records, blockedAt, watched, want, followed = new Set()) {
+  const aimed = [], latest = [], replies = [];
+  const wantReplies = want.followed ?? 0;
   let oldest = null;
-  const full = () => aimed.length >= want.aimed && latest.length >= want.latest;
+  const full = () => aimed.length >= want.aimed && latest.length >= want.latest && replies.length >= wantReplies;
   if (!full()) {
     for await (const { collection, uri, value } of records) {
       const time = new Date(value.createdAt);
@@ -66,10 +76,12 @@ export async function collect(records, blockedAt, watched, want) {
       if (latest.length < want.latest) latest.push({ ...item, ...describe(collection, value) });
       const hit = !tooOld && aimed.length < want.aimed && classify(collection, value, watched);
       if (hit) aimed.push({ ...item, ...hit });
+      const reply = !tooOld && replies.length < wantReplies && replyToFollowed(uri, value, followed);
+      if (reply) replies.push({ ...item, ...reply });
       if (full()) break;
     }
   }
-  return { aimed: aimed.reverse(), latest: latest.reverse(), oldest };
+  return { aimed: aimed.reverse(), latest: latest.reverse(), replies: replies.reverse(), oldest };
 }
 
 // A post's text cut into { text, did? } pieces, `did` on the @mentions. Facets count UTF-8 bytes.

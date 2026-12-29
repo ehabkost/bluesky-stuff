@@ -1,6 +1,6 @@
-import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=ffbc546bf3';
-import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, mentionPieces, postUrl } from './context.js?v=ffbc546bf3';
-import { typeahead } from '../alt-text/typeahead.js?v=ffbc546bf3';
+import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=863de6a255';
+import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, mentionPieces, followedAt, postUrl } from './context.js?v=863de6a255';
+import { typeahead } from '../alt-text/typeahead.js?v=863de6a255';
 
 const APPVIEW = 'https://public.api.bsky.app';
 const BATCH = 25;
@@ -73,7 +73,19 @@ function addGone(block) {
     + (newest === oldest ? newest : `${oldest} to ${newest}`);
 }
 
-async function entry(block, profile, { watched, names, want }) {
+// Fill in the handles of accounts not named yet, at most one request per 25. Accounts that ask not to
+// be shown to logged-out visitors stay unnamed.
+async function learnNames(dids, names) {
+  const unknown = [...new Set(dids)].filter(d => !(d in names));
+  for (let i = 0; i < unknown.length; i += 25) {
+    const found = await profiles(unknown.slice(i, i + 25));
+    for (const did of unknown.slice(i, i + 25)) {
+      names[did] = !found[did] ? 'an unavailable account' : hidden(found[did]) ? 'an account not shown' : `@${found[did].handle}`;
+    }
+  }
+}
+
+async function entry(block, profile, { watched, names, want, follows }) {
   const blockedAt = new Date(block.value.createdAt);
   const title = `Block made ${when(blockedAt)}`;
   const box = el('article', {});
@@ -106,14 +118,16 @@ async function entry(block, profile, { watched, names, want }) {
     const budget = { pages: PAGES };
     const cursor = startKey(blockedAt);
     const all = newestFirst(COLLECTIONS.map(c => records(account, c, cursor, budget)));
-    const { aimed, latest, oldest } = await collect(all, blockedAt, watched, want);
+    const { aimed, latest, replies, oldest } = await collect(all, blockedAt, watched, want, followedAt(follows, blockedAt));
+    await learnNames(replies.map(f => f.target.replace('at://', '').split('/')[0]), names);
     const within = want.days ? ` in the ${want.days} day${want.days > 1 ? 's' : ''} before the block` : '';
-    const short = budget.cut && aimed.length < want.aimed
+    const short = budget.cut && (aimed.length < want.aimed || replies.length < want.followed)
       ? ` Only part of the history was searched${oldest ? `, back to ${when(oldest).slice(0, 10)}` : ''}.` : '';
     if (want.aimed) {
       part(`Last posts aimed at the listed accounts${within}`, aimed, `None found${within}.`);
-      if (short) box.append(el('p', {}, short.trim()));
     }
+    if (want.followed) part(`Last replies to accounts the blocker follows${within}`, replies, `None found${within}.`);
+    if (short) box.append(el('p', {}, short.trim()));
     if (want.latest) part('Last posts before the block, to anyone', latest, 'No public posts or reposts found.');
   } catch (e) {
     if (e instanceof Halt) throw e;
@@ -153,14 +167,14 @@ async function run() {
   const also = $('also').value.split(/[\s,]+/).map(cleanActor).filter(Boolean);
   // An empty box means no limit on how far back to look (0 here).
   const limit = $('days').value.trim();
-  const want = { aimed: Number($('aimed').value), latest: Number($('latest').value), days: Number(limit) };
+  const want = { aimed: Number($('aimed').value), followed: Number($('followed').value), latest: Number($('latest').value), days: Number(limit) };
   const fine = n => Number.isInteger(n) && n >= 0 && n <= 50;
   if (limit && !(Number.isInteger(want.days) && want.days >= 1 && want.days <= 3650)) {
     $('status').textContent = 'Enter a number of days from 1 to 3650, or leave it empty for no limit.';
     return;
   }
-  if (!actor || !fine(want.aimed) || !fine(want.latest) || !(want.aimed + want.latest)) {
-    $('status').textContent = 'Enter a handle, and numbers of posts from 0 to 50, not both zero.';
+  if (!actor || !fine(want.aimed) || !fine(want.followed) || !fine(want.latest) || !(want.aimed + want.followed + want.latest)) {
+    $('status').textContent = 'Enter a handle, and numbers of posts from 0 to 50, not all zero.';
     return;
   }
   $('go').disabled = true;
@@ -184,8 +198,16 @@ async function run() {
       end();
       return;
     }
+    const follows = [];
+    if (want.followed) {
+      $('status').textContent = `Reading who @${account.handle} follows…`;
+      for await (const r of records(account, 'app.bsky.graph.follow', '')) follows.push(r);
+    }
     $('results').append(el('h2', {}, 'What happened before blocks by ', profileLink(account.did, `@${account.handle}`)));
-    job = { blocks, shown: 0, watched: new Set(Object.keys(names)), names, want };
+    if (want.followed) {
+      $('results').append(el('p', {}, '“Accounts the blocker follows” means those followed now, and already before the block. Anyone unfollowed since is missing.'));
+    }
+    job = { blocks, shown: 0, watched: new Set(Object.keys(names)), names, want, follows };
     await showMore();
   } catch (e) {
     $('status').textContent = e instanceof Halt ? e.message : `Could not check: ${e.message}`;
