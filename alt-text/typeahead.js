@@ -21,18 +21,16 @@ export function typeahead(input) {
   const list = make('ul', { id, role: 'listbox', class: 'suggestions', 'aria-label': 'Suggested accounts' });
   const count = make('span', { class: 'sr-only', 'aria-live': 'polite' });
   list.hidden = true;
-  // The list sits inside the <label>, so name the box by the label's own words only.
-  const label = input.labels?.[0]?.firstChild?.textContent.trim();
-  if (label) input.setAttribute('aria-label', label);
-  const wrap = make('span', { class: 'combo' });
+  const wrap = make('div', { class: 'combo' });
   input.replaceWith(wrap);
   wrap.append(input, list, count);
   for (const [k, v] of Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': id, 'aria-expanded': 'false' })) input.setAttribute(k, v);
 
-  let actors = [], active = -1, timer, latest = 0;
+  let actors = [], active = -1, timer, latest = 0, leaving, touching = false;
 
   function close() {
     clearTimeout(timer);
+    clearTimeout(leaving);
     latest++;
     list.hidden = true;
     active = -1;
@@ -49,6 +47,7 @@ export function typeahead(input) {
   function choose(i) {
     input.value = lastWord(input.value).before + actors[i].handle;
     close();
+    input.focus();
   }
   function show() {
     list.replaceChildren(...actors.map((a, i) => {
@@ -62,8 +61,6 @@ export function typeahead(input) {
       handle.textContent = `@${a.handle}`;
       name.append(display, handle);
       item.append(avatar, name);
-      // pointerdown would take the focus from the input and close the list before the click.
-      item.addEventListener('pointerdown', e => e.preventDefault());
       item.addEventListener('click', () => choose(i));
       return item;
     }));
@@ -98,6 +95,13 @@ export function typeahead(input) {
     else return;
     e.preventDefault();
   });
-  input.addEventListener('blur', close);
+  // iPhone Safari takes the focus from the box before the tap on a suggestion arrives, so wait
+  // before closing, and longer while a finger is still on the list.
+  const closeSoon = () => { leaving = setTimeout(() => touching ? closeSoon() : close(), 400); };
+  input.addEventListener('blur', closeSoon);
+  input.addEventListener('focus', () => clearTimeout(leaving));
+  list.addEventListener('mousedown', e => e.preventDefault()); // keeps the focus where the browser allows
+  list.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+  for (const type of ['touchend', 'touchcancel']) list.addEventListener(type, () => { touching = false; });
   input.form?.addEventListener('submit', close);
 }

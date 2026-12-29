@@ -29,3 +29,7 @@ checker, a link like `?handles=example.org&from=2026-01-01&to=2026-12-31`
 runs a check directly.
 
 Tests: `npm test` (Node 18+, no dependencies).
+
+## License
+
+[MIT](LICENSE)

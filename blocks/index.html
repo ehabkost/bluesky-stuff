@@ -9,8 +9,10 @@
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; background: light-dark(#fff, #121212); color: light-dark(#191919, #eee); }
   body { max-width: 44rem; margin: 0 auto; padding: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
   form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
-  label { display: flex; flex-direction: column; font-size: .85rem; flex: 1 1 14rem; }
-  input, button { font: inherit; padding: .35rem .6rem; }
+  label, .field { display: flex; flex-direction: column; min-width: 0; }
+  label { font-size: .85rem; }
+  .field, form > label { flex: 1 1 14rem; }
+  input, button { font: inherit; font-size: 1rem; padding: .35rem .6rem; box-sizing: border-box; max-width: 100%; min-width: 0; }
   .warning { border: 2px solid light-dark(#b3261e, #ff8a80); border-radius: 6px; padding: .75rem; }
   article { border-top: 1px solid #8886; }
   h3 { font-size: 1rem; }
@@ -48,8 +50,8 @@ them can get your account banned.</p>
 </header>
 <main>
 <form id="form">
-  <label>Account that did the blocking<input id="handle" required placeholder="example.org" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-  <label>Also count posts aimed at (optional)<input id="also" placeholder="other handles" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <div class="field"><label for="handle">Account that did the blocking</label><input id="handle" required placeholder="example.org" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+  <div class="field"><label for="also">Also count posts aimed at (optional)</label><input id="also" placeholder="other handles" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
   <label>Days before the block<input id="days" type="number" min="1" max="90" value="7" required></label>
   <button id="go">Check</button>
 </form>

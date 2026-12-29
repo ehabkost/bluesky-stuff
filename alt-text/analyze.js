@@ -102,6 +102,9 @@ export async function getJson(url, params) {
 }
 
 export async function identify(actor) {
+  if (!actor.startsWith('did:') && !actor.includes('.')) {
+    throw new Error('not a full handle (pick a suggestion, or type it like name.bsky.social)');
+  }
   const did = actor.startsWith('did:') ? actor
     : (await getJson(`${APPVIEW}/xrpc/com.atproto.identity.resolveHandle`, { handle: actor })).did;
   const doc = did.startsWith('did:web:')
