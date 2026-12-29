@@ -5,6 +5,7 @@ export const COLLECTIONS = ['app.bsky.feed.post', 'app.bsky.feed.repost'];
 const SKEW = 5 * 60000; // the clocks of the two records may disagree
 
 const didOf = uri => uri?.replace('at://', '').split('/')[0];
+const quotedUri = record => record.embed?.record?.uri ?? record.embed?.record?.record?.uri;
 
 // How a record is aimed at one of the watched DIDs: { kind, target } or null.
 export function classify(collection, record, watched) {
@@ -12,8 +13,7 @@ export function classify(collection, record, watched) {
     const uri = record.subject?.uri;
     return watched.has(didOf(uri)) ? { kind: 'reposted', target: uri } : null;
   }
-  const parent = record.reply?.parent?.uri, root = record.reply?.root?.uri;
-  const quoted = record.embed?.record?.uri ?? record.embed?.record?.record?.uri;
+  const parent = record.reply?.parent?.uri, root = record.reply?.root?.uri, quoted = quotedUri(record);
   if (watched.has(didOf(parent))) return { kind: 'replied to', target: parent };
   if (watched.has(didOf(quoted))) return { kind: 'quoted', target: quoted };
   const mentions = (record.facets ?? []).flatMap(f => f.features ?? []).some(f => watched.has(f.did));
@@ -22,22 +22,56 @@ export function classify(collection, record, watched) {
   return null;
 }
 
-// The record keys to page through for the `days` before a block.
-export function keyWindow(blockedAt, days) {
-  return { newest: tidFor(new Date(blockedAt.getTime() + SKEW)), oldest: tidFor(new Date(blockedAt.getTime() - days * 86400000)) };
+// The same for any record, whoever it was aimed at.
+export function describe(collection, record) {
+  if (collection === 'app.bsky.feed.repost') return { kind: 'reposted', target: record.subject?.uri ?? null };
+  const parent = record.reply?.parent?.uri, quoted = quotedUri(record);
+  if (parent) return { kind: 'replied to', target: parent };
+  if (quoted) return { kind: 'quoted', target: quoted };
+  return { kind: 'posted', target: null };
 }
 
-// The interactions in the window, in the order they happened. No ranking: order is not a cause.
-export function beforeBlock(records, blockedAt, watched, days) {
-  const out = [];
-  for (const { collection, uri, value } of records) {
-    const time = new Date(value.createdAt);
-    const age = blockedAt - time;
-    if (!(age >= -SKEW && age <= days * 86400000)) continue;
-    const hit = classify(collection, value, watched);
-    if (hit) out.push({ uri, ...hit, time, text: value.text ?? '' });
+// The record key to start paging back from.
+export const startKey = blockedAt => tidFor(new Date(blockedAt.getTime() + SKEW));
+
+const rkey = r => r.uri.split('/').pop();
+
+// Several newest-first async streams of records as one newest-first stream.
+export async function* newestFirst(streams) {
+  const heads = await Promise.all(streams.map(s => s.next()));
+  for (;;) {
+    let pick = -1;
+    heads.forEach((h, i) => { if (!h.done && (pick < 0 || rkey(h.value) > rkey(heads[pick].value))) pick = i; });
+    if (pick < 0) return;
+    yield heads[pick].value;
+    heads[pick] = await streams[pick].next();
   }
-  return out.sort((a, b) => a.time - b.time);
+}
+
+// From records newest first: the last `aimed` aimed at a watched account and the last `latest` of
+// any kind made before the block, both returned oldest first. Stops reading once it has them.
+export async function collect(records, blockedAt, watched, want) {
+  const aimed = [], latest = [];
+  let oldest = null;
+  const full = () => aimed.length >= want.aimed && latest.length >= want.latest;
+  if (!full()) {
+    for await (const { collection, uri, value } of records) {
+      const time = new Date(value.createdAt);
+      if (!(blockedAt - time >= -SKEW)) continue;
+      oldest = time;
+      const item = { uri, time, text: value.text ?? '' };
+      if (latest.length < want.latest) latest.push({ ...item, ...describe(collection, value) });
+      const hit = aimed.length < want.aimed && classify(collection, value, watched);
+      if (hit) aimed.push({ ...item, ...hit });
+      if (full()) break;
+    }
+  }
+  return { aimed: aimed.reverse(), latest: latest.reverse(), oldest };
+}
+
+export function howLongBefore(time, blockedAt) {
+  const hours = Math.max(0, (blockedAt - time) / 3600000);
+  return hours < 48 ? `${Math.round(hours * 10) / 10} hours` : `${Math.round(hours / 24)} days`;
 }
 
 export function postUrl(uri) {

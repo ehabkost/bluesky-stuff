@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, beforeBlock, postUrl } from '../blocks/context.js';
+import { classify, newestFirst, collect, howLongBefore, postUrl } from '../blocks/context.js';
 
 const watched = new Set(['did:plc:me']);
 const mine = 'at://did:plc:me/app.bsky.feed.post/1', other = 'at://did:plc:x/app.bsky.feed.post/2';
@@ -15,10 +15,28 @@ test('finds what is aimed at a watched account', () => {
   assert.equal(classify(post, { reply: { parent: { uri: other } } }, watched), null);
 });
 
-test('keeps only the window before the block, oldest first', () => {
-  const rec = createdAt => ({ collection: 'app.bsky.feed.post', uri: createdAt, value: { createdAt, reply: { parent: { uri: mine } } } });
-  const found = beforeBlock(['2025-04-09T12:00:00Z', '2025-04-01T00:00:00Z', '2025-04-08T00:00:00Z', '2025-04-10T00:00:00Z'].map(rec),
-    new Date('2025-04-09T13:00:00Z'), watched, 7);
-  assert.deepEqual(found.map(f => f.uri), ['2025-04-08T00:00:00Z', '2025-04-09T12:00:00Z']);
+const rec = (key, createdAt, reply) => ({ collection: 'app.bsky.feed.post', uri: `at://did:plc:x/app.bsky.feed.post/${key}`,
+  value: { createdAt, ...(reply ? { reply: { parent: { uri: reply } } } : {}) } });
+async function* stream(...items) { yield* items; }
+
+test('merges streams newest first', async () => {
+  const keys = [];
+  for await (const r of newestFirst([stream(rec('5'), rec('2')), stream(rec('4'), rec('3')), stream()])) keys.push(r.uri.slice(-1));
+  assert.deepEqual(keys, ['5', '4', '3', '2']);
+});
+
+test('takes the last few before the block and stops reading', async () => {
+  let read = 0;
+  async function* records() {
+    for (const r of [rec('9', '2025-04-10T00:00:00Z', mine), rec('8', '2025-04-09T12:00:00Z'), rec('7', '2025-04-08T00:00:00Z', other),
+      rec('6', '2025-01-01T00:00:00Z', mine), rec('5', '2024-12-01T00:00:00Z', mine)]) { read++; yield r; }
+  }
+  const blocked = new Date('2025-04-09T13:00:00Z');
+  const found = await collect(records(), blocked, watched, { aimed: 1, latest: 2 });
+  assert.deepEqual(found.latest.map(f => [f.uri.slice(-1), f.kind]), [['7', 'replied to'], ['8', 'posted']]);
+  assert.deepEqual(found.aimed.map(f => f.uri.slice(-1)), ['6']);
+  assert.equal(read, 4);
+  assert.equal(howLongBefore(new Date('2025-04-09T12:00:00Z'), blocked), '1 hours');
+  assert.equal(howLongBefore(new Date('2025-04-01T13:00:00Z'), blocked), '8 days');
   assert.equal(postUrl(mine), 'https://bsky.app/profile/did:plc:me/post/1');
 });

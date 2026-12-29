@@ -1,9 +1,11 @@
 import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js';
-import { COLLECTIONS, keyWindow, beforeBlock, postUrl } from './context.js';
+import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, postUrl } from './context.js';
 import { typeahead } from '../alt-text/typeahead.js';
 
 const APPVIEW = 'https://public.api.bsky.app';
 const BATCH = 25;
+// The most requests for records spent on one blocked account, so a long history can't run away.
+const PAGES = 10;
 const $ = id => document.getElementById(id);
 // Nothing here goes into the address, storage or a download: results stay on this screen.
 let job = null;
@@ -18,21 +20,19 @@ function el(tag, attrs = {}, ...children) {
 const when = date => Number.isNaN(date.getTime()) ? 'unknown date' : date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 const link = (href, ...children) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, ...children);
 
-async function listRecords(account, collection, cursor, keep) {
-  const out = [];
+// An account's records in a collection, newest first from `cursor`, one request per page. `budget`
+// is shared between collections; `budget.cut` says it ran out before the records did.
+async function* records(account, collection, cursor, budget = { pages: Infinity }) {
   while (cursor !== null) {
+    if (budget.pages <= 0) { budget.cut = true; return; }
+    budget.pages--;
     const page = await getJson(`${account.pds}/xrpc/com.atproto.repo.listRecords`,
       { repo: account.did, collection, limit: 100, ...(cursor ? { cursor } : {}) });
-    for (const r of page.records) {
-      if (!keep(r)) return out;
-      out.push({ ...r, collection });
-    }
+    for (const r of page.records) yield { ...r, collection };
     cursor = page.records.length && page.cursor ? page.cursor : null;
   }
-  return out;
 }
 
-// { did: profile } for the accounts Bluesky still serves; at most 25.
 async function profiles(dids) {
   const { profiles } = await getJson(`${APPVIEW}/xrpc/app.bsky.actor.getProfiles`, { actors: dids });
   return Object.fromEntries(profiles.map(p => [p.did, p]));
@@ -70,7 +70,7 @@ function addGone(block) {
     + (newest === oldest ? newest : `${oldest} to ${newest}`);
 }
 
-async function entry(block, profile, { watched, names, days }) {
+async function entry(block, profile, { watched, names, want }) {
   const blockedAt = new Date(block.value.createdAt);
   const title = `Block made ${when(blockedAt)}`;
   const box = el('article', {});
@@ -80,27 +80,33 @@ async function entry(block, profile, { watched, names, days }) {
   const name = secret ? 'this account' : `@${profile.handle}`;
   box.append(el('h3', {}, `${secret ? 'Account not shown' : name}: ${title}`));
   if (secret) box.append(el('p', {}, 'This account asks not to be shown to people who are not logged in, so only times and links appear. Its posts open only if you are signed in to Bluesky.'));
+
+  const item = f => {
+    const target = f.target ? names[f.target.replace('at://', '').split('/')[0]] ?? 'another account' : null;
+    const what = f.kind === 'posted' ? 'posted' : `${f.kind} ${f.kind === 'reposted' || f.kind === 'quoted' ? 'a post by ' : ''}${target ?? 'a listed account'}`;
+    const li = el('li', {}, el('p', {}, `${when(f.time)}, ${howLongBefore(f.time, blockedAt)} before: ${name} ${what}. `,
+      f.kind === 'reposted' ? link(postUrl(f.target), 'Open the reposted post') : link(postUrl(f.uri), 'Open this post'),
+      ...(f.kind !== 'reposted' && f.target ? [' · ', link(postUrl(f.target), 'Open what it answered or quoted')] : [])));
+    if (f.text && !secret) li.append(el('blockquote', {}, f.text));
+    return li;
+  };
+  const part = (heading, found, none) => {
+    box.append(el('h4', {}, heading), found.length ? el('ul', {}, ...found.map(item)) : el('p', {}, none));
+  };
+
   try {
     const account = await identify(block.value.subject);
-    const { newest, oldest } = keyWindow(blockedAt, days);
-    const records = [];
-    for (const collection of COLLECTIONS) {
-      records.push(...await listRecords(account, collection, newest, r => r.uri.split('/').pop() >= oldest));
+    const budget = { pages: PAGES };
+    const cursor = startKey(blockedAt);
+    const all = newestFirst(COLLECTIONS.map(c => records(account, c, cursor, budget)));
+    const { aimed, latest, oldest } = await collect(all, blockedAt, watched, want);
+    const short = budget.cut && aimed.length < want.aimed
+      ? ` Only part of the history was searched${oldest ? `, back to ${when(oldest).slice(0, 10)}` : ''}.` : '';
+    if (want.aimed) {
+      part('Last posts aimed at the listed accounts', aimed, 'None found.');
+      if (short) box.append(el('p', {}, short.trim()));
     }
-    const found = beforeBlock(records, blockedAt, watched, days);
-    if (!found.length) {
-      box.append(el('p', {}, `No public post or repost aimed at the listed accounts in the ${days} days before.`));
-      return box;
-    }
-    box.append(el('ul', {}, ...found.map(f => {
-      const hours = Math.max(0, Math.round((blockedAt - f.time) / 360000) / 10);
-      const target = f.target ? names[f.target.replace('at://', '').split('/')[0]] : null;
-      const item = el('li', {}, el('p', {}, `${when(f.time)}, ${hours} hours before: ${name} ${f.kind} ${target ?? 'a listed account'}. `,
-        f.kind === 'reposted' ? link(postUrl(f.target), 'Open the reposted post') : link(postUrl(f.uri), 'Open this post'),
-        ...(f.kind !== 'reposted' && f.target ? [' · ', link(postUrl(f.target), 'Open what it answered or quoted')] : [])));
-      if (f.text && !secret) item.append(el('blockquote', {}, f.text));
-      return item;
-    })));
+    if (want.latest) part('Last posts before the block, to anyone', latest, 'No public posts or reposts found.');
   } catch (e) {
     if (e instanceof Halt) throw e;
     box.append(el('p', {}, `Could not read this account: ${e.message}`));
@@ -137,8 +143,12 @@ async function showMore() {
 async function run() {
   const actor = cleanActor($('handle').value);
   const also = $('also').value.split(/[\s,]+/).map(cleanActor).filter(Boolean);
-  const days = Number($('days').value);
-  if (!actor || !(days >= 1 && days <= 90)) { $('status').textContent = 'Enter a handle, and a number of days from 1 to 90.'; return; }
+  const want = { aimed: Number($('aimed').value), latest: Number($('latest').value) };
+  const fine = n => Number.isInteger(n) && n >= 0 && n <= 50;
+  if (!actor || !fine(want.aimed) || !fine(want.latest) || !(want.aimed + want.latest)) {
+    $('status').textContent = 'Enter a handle, and numbers of posts from 0 to 50, not both zero.';
+    return;
+  }
   $('go').disabled = true;
   $('more').hidden = true;
   $('results').replaceChildren();
@@ -152,7 +162,8 @@ async function run() {
       names[a.did] = `@${a.handle}`;
     }
     $('status').textContent = `Reading the blocks of @${account.handle}…`;
-    const blocks = await listRecords(account, 'app.bsky.graph.block', '', () => true);
+    const blocks = [];
+    for await (const r of records(account, 'app.bsky.graph.block', '')) blocks.push(r);
     blocks.sort((a, b) => String(b.value.createdAt).localeCompare(String(a.value.createdAt)));
     if (!blocks.length) {
       $('status').textContent = `@${account.handle} has no individual blocks.`;
@@ -160,7 +171,7 @@ async function run() {
       return;
     }
     $('results').append(el('h2', {}, `What happened before blocks by @${account.handle}`));
-    job = { blocks, shown: 0, watched: new Set(Object.keys(names)), names, days };
+    job = { blocks, shown: 0, watched: new Set(Object.keys(names)), names, want };
     await showMore();
   } catch (e) {
     $('status').textContent = e instanceof Halt ? e.message : `Could not check: ${e.message}`;
