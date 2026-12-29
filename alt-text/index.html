@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
+<title>Bluesky alt text checker</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 60rem; margin: 0 auto; padding: 1rem; line-height: 1.5; }
+  form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+  label { display: flex; flex-direction: column; font-size: .85rem; }
+  label.wide { flex: 1 1 18rem; }
+  input, button { font: inherit; padding: .35rem .6rem; }
+  table { border-collapse: collapse; margin: .5rem 0; }
+  th, td { border: 1px solid #8886; padding: .3rem .6rem; text-align: left; }
+  .scroll { overflow-x: auto; }
+  .grid { opacity: .35; }
+  .key { display: inline-block; width: .8rem; height: .8rem; margin: 0 .35rem 0 .75rem; border-radius: 2px; }
+  .key.all { background: #257de0; margin-left: 0; }
+  .key.missing { background: #f47230; }
+</style>
+</head>
+<body>
+<h1>Bluesky alt text checker</h1>
+<p>How often do accounts describe their images? Enter one or more handles. Everything runs in your browser,
+reading public data, with no login.</p>
+<form id="form">
+  <label class="wide">Handles (separated by spaces)<input id="handles" required placeholder="alice.bsky.social example.org" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>From<input type="date" id="from" required></label>
+  <label>To<input type="date" id="to" required></label>
+  <button id="go">Check</button>
+</form>
+<p id="status" role="status"></p>
+<main id="results"></main>
+<footer><p><small>Counts the account's own posts and replies, not reposts. Deleted posts cannot be seen.
+It checks whether alt text exists, not whether it is any good. Dates are UTC.</small></p></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
