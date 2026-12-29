@@ -24,7 +24,7 @@ let debugging = false;
 export function typeahead(input) {
   if (!debugging && new URLSearchParams(location.search).has('debug')) {
     debugging = true;
-    import('./debug.js?v=13044839b1').then(m => m.startDebug());
+    import('./debug.js?v=42c158c0e1').then(m => m.startDebug());
   }
   const make = (tag, attrs) => {
     const node = document.createElement(tag);

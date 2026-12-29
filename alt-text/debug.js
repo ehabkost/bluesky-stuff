@@ -29,8 +29,15 @@ export function startDebug() {
   }
   addEventListener('scroll', log);
   for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, e => record(`viewport ${e.type}`));
-  addEventListener('error', e => record(`error ${e.message}`));
+  // Messages can name accounts: blank anything that looks like a handle or an ID.
+  const blank = text => String(text).replace(/@?did:\S+|@?[\w-]+(\.[\w-]+)+/g, '<name>');
+  addEventListener('error', e => record(`error ${blank(e.message)}`));
+  addEventListener('unhandledrejection', e => record(`error ${blank(e.reason?.message ?? e.reason)}`));
+  addEventListener('submit', e => record(`submit${e.defaultPrevented ? ' (handled)' : ' (NOT handled: the page will reload)'}`));
+  const status = document.getElementById('status');
+  if (status) new MutationObserver(() => record(`status: ${blank(status.textContent)}`)).observe(status, { childList: true, characterData: true, subtree: true });
   record(navigator.userAgent);
+  record(`scripts version ${new URL(import.meta.url).searchParams.get('v')}`);
   copy.onclick = async () => {
     try { await navigator.clipboard.writeText(lines.join('\n')); copy.textContent = 'Copied'; }
     catch { copy.textContent = 'Copy blocked: take a screenshot'; }
