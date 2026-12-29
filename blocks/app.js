@@ -1,6 +1,6 @@
-import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=1a62b912da';
-import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, mentionPieces, postUrl } from './context.js?v=1a62b912da';
-import { typeahead } from '../alt-text/typeahead.js?v=1a62b912da';
+import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=ffbc546bf3';
+import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, mentionPieces, postUrl } from './context.js?v=ffbc546bf3';
+import { typeahead } from '../alt-text/typeahead.js?v=ffbc546bf3';
 
 const APPVIEW = 'https://public.api.bsky.app';
 const BATCH = 25;
@@ -86,7 +86,8 @@ async function entry(block, profile, { watched, names, want }) {
 
   const item = f => {
     const did = f.target?.replace('at://', '').split('/')[0];
-    const target = did ? profileLink(did, names[did] ?? 'another account') : 'a listed account';
+    const own = did === block.value.subject;
+    const target = did ? profileLink(did, names[did] ?? (own ? 'itself' : 'another account')) : 'a listed account';
     const who = profileLink(block.value.subject, name);
     const what = f.kind === 'posted' ? ['posted']
       : [`${f.kind} ${f.kind === 'reposted' || f.kind === 'quoted' ? 'a post by ' : ''}`, target];
