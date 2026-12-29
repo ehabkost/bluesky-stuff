@@ -61,6 +61,16 @@ export function typeahead(input) {
       handle.textContent = `@${a.handle}`;
       name.append(display, handle);
       item.append(avatar, name);
+      // Act on the touch itself: on iPhone Safari the keyboard can close and move the page before
+      // a click arrives, which then misses. Cancelling the touchend keeps the keyboard up.
+      let start;
+      item.addEventListener('touchstart', e => { start = e.changedTouches[0]; }, { passive: true });
+      item.addEventListener('touchend', e => {
+        const end = e.changedTouches[0];
+        if (!start || Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 10) return; // a scroll
+        e.preventDefault();
+        choose(i);
+      });
       item.addEventListener('click', () => choose(i));
       return item;
     }));
