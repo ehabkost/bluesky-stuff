@@ -11,6 +11,7 @@
   form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
   label { display: flex; flex-direction: column; font-size: .85rem; flex: 1 1 14rem; }
   input, button { font: inherit; padding: .35rem .6rem; }
+  .warning { border: 2px solid light-dark(#b3261e, #ff8a80); border-radius: 6px; padding: .75rem; }
   article { border-top: 1px solid #8886; }
   h3 { font-size: 1rem; }
   ul { padding-left: 1.2rem; }
@@ -24,7 +25,12 @@
 <p>For each account someone has blocked, this shows what that account publicly posted or reposted at them
 in the days before. Everything runs in your browser, with no login.</p>
 <p><strong>This is what happened beforehand, not the reason for the block.</strong> Deleted posts, direct
-messages and anything off Bluesky are invisible here. Please don't use it to go after anyone.</p>
+messages and anything off Bluesky are invisible here.</p>
+<p class="warning"><strong>Do not use this to harass, target or pile onto anyone, or to get others to.</strong>
+Being listed here is not evidence that someone did anything wrong. Bluesky's
+<a href="https://bsky.social/about/support/community-guidelines">Community Guidelines</a> forbid stalking,
+persistently targeting and humiliating people, including through coordinated campaigns, and breaking
+them can get your account banned.</p>
 </header>
 <main>
 <form id="form">

@@ -16,6 +16,8 @@ For each individual block an account has made, what the blocked account publicly
 it in the days before. It is context, not the reason for a block. Results are not saved, exported or
 put in the address, and accounts that ask not to be shown to logged-out visitors are left out.
 
+**Do not use it to harass, target or pile onto anyone, or to get others to.**
+
 ## Running locally
 
 The pages use JavaScript modules, so they need a web server, not `file://`:
