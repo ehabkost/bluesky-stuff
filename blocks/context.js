@@ -1,5 +1,5 @@
 // What a blocked account did publicly before the block. No DOM, no network.
-import { tidFor } from '../alt-text/analyze.js';
+import { tidFor } from '../alt-text/analyze.js?v=13044839b1';
 
 export const COLLECTIONS = ['app.bsky.feed.post', 'app.bsky.feed.repost'];
 const SKEW = 5 * 60000; // the clocks of the two records may disagree

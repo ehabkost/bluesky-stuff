@@ -1,5 +1,5 @@
-import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv, startRun, requestCount, Halt } from './analyze.js';
-import { typeahead } from './typeahead.js';
+import { cleanActor, identify, fetchPosts, summarize, monthsBetween, byQuarter, rangeFor, RANGES, toCsv, startRun, requestCount, Halt } from './analyze.js?v=13044839b1';
+import { typeahead } from './typeahead.js?v=13044839b1';
 
 const $ = id => document.getElementById(id);
 // 'month', or 'quarter' for ranges too long to chart by month.

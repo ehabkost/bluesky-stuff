@@ -29,6 +29,8 @@ then open http://localhost:8000/alt-text/ or http://localhost:8000/blocks/. For 
 checker, a link like `?handles=example.org&from=2026-01-01&to=2026-12-31`
 runs a check directly.
 
+After changing a script, run `npm run stamp` so browsers don't mix old and new files.
+
 Tests: `npm test` (Node 18+, no dependencies).
 
 ## License
