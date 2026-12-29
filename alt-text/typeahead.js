@@ -11,7 +11,13 @@ export function lastWord(value) {
 // Accounts that ask not to be shown to logged-out visitors are not suggested.
 export const visible = actors => actors.filter(a => !a.labels?.some(l => l.val === '!no-unauthenticated' && l.src === a.did));
 
+let debugging = false;
+
 export function typeahead(input) {
+  if (!debugging && new URLSearchParams(location.search).has('debug')) {
+    debugging = true;
+    import('./debug.js').then(m => m.startDebug());
+  }
   const make = (tag, attrs) => {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
