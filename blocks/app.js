@@ -1,6 +1,6 @@
-import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=f74494b9de';
-import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, postUrl } from './context.js?v=f74494b9de';
-import { typeahead } from '../alt-text/typeahead.js?v=f74494b9de';
+import { cleanActor, identify, getJson, startRun, requestCount, Halt } from '../alt-text/analyze.js?v=1a62b912da';
+import { COLLECTIONS, startKey, newestFirst, collect, howLongBefore, mentionPieces, postUrl } from './context.js?v=1a62b912da';
+import { typeahead } from '../alt-text/typeahead.js?v=1a62b912da';
 
 const APPVIEW = 'https://public.api.bsky.app';
 const BATCH = 25;
@@ -54,6 +54,9 @@ function end() {
 // The account's own setting "don't show me to people who are not logged in".
 const hidden = profile => profile.labels?.some(l => l.val === '!no-unauthenticated' && l.src === profile.did);
 
+// A link to an account's profile. By its ID, so it needs no handle.
+const profileLink = (did, label) => link(`https://bsky.app/profile/${did}`, label);
+
 // Blocks of accounts that are gone or suspended have nothing to show: each run of them is one line,
 // which opens to list the dates.
 function addGone(block) {
@@ -78,16 +81,19 @@ async function entry(block, profile, { watched, names, want }) {
   // text. Bluesky itself shows its posts only to people who are signed in.
   const secret = hidden(profile);
   const name = secret ? 'this account' : `@${profile.handle}`;
-  box.append(el('h3', {}, `${secret ? 'Account not shown' : name}: ${title}`));
+  box.append(el('h3', {}, profileLink(block.value.subject, secret ? 'Account not shown' : name), `: ${title}`));
   if (secret) box.append(el('p', {}, 'This account asks not to be shown to people who are not logged in, so only times and links appear. Its posts open only if you are signed in to Bluesky.'));
 
   const item = f => {
-    const target = f.target ? names[f.target.replace('at://', '').split('/')[0]] ?? 'another account' : null;
-    const what = f.kind === 'posted' ? 'posted' : `${f.kind} ${f.kind === 'reposted' || f.kind === 'quoted' ? 'a post by ' : ''}${target ?? 'a listed account'}`;
-    const li = el('li', {}, el('p', {}, `${when(f.time)}, ${howLongBefore(f.time, blockedAt)} before: ${name} ${what}. `,
+    const did = f.target?.replace('at://', '').split('/')[0];
+    const target = did ? profileLink(did, names[did] ?? 'another account') : 'a listed account';
+    const who = profileLink(block.value.subject, name);
+    const what = f.kind === 'posted' ? ['posted']
+      : [`${f.kind} ${f.kind === 'reposted' || f.kind === 'quoted' ? 'a post by ' : ''}`, target];
+    const li = el('li', {}, el('p', {}, `${when(f.time)}, ${howLongBefore(f.time, blockedAt)} before: `, who, ' ', ...what, '. ',
       f.kind === 'reposted' ? link(postUrl(f.target), 'Open the reposted post') : link(postUrl(f.uri), 'Open this post'),
       ...(f.kind !== 'reposted' && f.target ? [' · ', link(postUrl(f.target), 'Open what it answered or quoted')] : [])));
-    if (f.text && !secret) li.append(el('blockquote', {}, f.text));
+    if (f.text && !secret) li.append(el('blockquote', {}, ...mentionPieces(f.text, f.facets).map(x => x.did ? profileLink(x.did, x.text) : x.text)));
     return li;
   };
   const part = (heading, found, none) => {
@@ -177,7 +183,7 @@ async function run() {
       end();
       return;
     }
-    $('results').append(el('h2', {}, `What happened before blocks by @${account.handle}`));
+    $('results').append(el('h2', {}, 'What happened before blocks by ', profileLink(account.did, `@${account.handle}`)));
     job = { blocks, shown: 0, watched: new Set(Object.keys(names)), names, want };
     await showMore();
   } catch (e) {

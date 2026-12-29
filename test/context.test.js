@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, newestFirst, collect, howLongBefore, postUrl } from '../blocks/context.js';
+import { classify, newestFirst, collect, howLongBefore, mentionPieces, postUrl } from '../blocks/context.js';
 
 const watched = new Set(['did:plc:me']);
 const mine = 'at://did:plc:me/app.bsky.feed.post/1', other = 'at://did:plc:x/app.bsky.feed.post/2';
@@ -44,4 +44,10 @@ test('takes the last few before the block and stops reading', async () => {
   assert.equal(howLongBefore(new Date('2025-04-09T12:00:00Z'), blocked), '1 hours');
   assert.equal(howLongBefore(new Date('2025-04-01T13:00:00Z'), blocked), '8 days');
   assert.equal(postUrl(mine), 'https://bsky.app/profile/did:plc:me/post/1');
+});
+
+test('finds mentions by their byte positions', () => {
+  const facet = (byteStart, byteEnd) => ({ index: { byteStart, byteEnd }, features: [{ did: 'did:plc:me' }] });
+  assert.deepEqual(mentionPieces('é @a.example!', [facet(3, 13)]), [{ text: 'é ' }, { text: '@a.example', did: 'did:plc:me' }, { text: '!' }]);
+  assert.deepEqual(mentionPieces('hi', [facet(1, 99)]), [{ text: 'hi' }]);
 });

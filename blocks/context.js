@@ -1,5 +1,5 @@
 // What a blocked account did publicly before the block. No DOM, no network.
-import { tidFor } from '../alt-text/analyze.js?v=f74494b9de';
+import { tidFor } from '../alt-text/analyze.js?v=1a62b912da';
 
 export const COLLECTIONS = ['app.bsky.feed.post', 'app.bsky.feed.repost'];
 const SKEW = 5 * 60000; // the clocks of the two records may disagree
@@ -62,7 +62,7 @@ export async function collect(records, blockedAt, watched, want) {
       oldest = time;
       const tooOld = want.days > 0 && blockedAt - time > want.days * 86400000;
       if (tooOld && latest.length >= want.latest) break;
-      const item = { uri, time, text: value.text ?? '' };
+      const item = { uri, time, text: value.text ?? '', facets: value.facets ?? [] };
       if (latest.length < want.latest) latest.push({ ...item, ...describe(collection, value) });
       const hit = !tooOld && aimed.length < want.aimed && classify(collection, value, watched);
       if (hit) aimed.push({ ...item, ...hit });
@@ -70,6 +70,24 @@ export async function collect(records, blockedAt, watched, want) {
     }
   }
   return { aimed: aimed.reverse(), latest: latest.reverse(), oldest };
+}
+
+// A post's text cut into { text, did? } pieces, `did` on the @mentions. Facets count UTF-8 bytes.
+export function mentionPieces(text, facets = []) {
+  const bytes = new TextEncoder().encode(text), decode = (a, b) => new TextDecoder().decode(bytes.slice(a, b));
+  const mentions = facets.map(f => ({ ...f.index, did: f.features?.find(x => x.did)?.did }))
+    .filter(m => m.did && m.byteStart >= 0 && m.byteEnd > m.byteStart && m.byteEnd <= bytes.length)
+    .sort((a, b) => a.byteStart - b.byteStart);
+  const out = [];
+  let at = 0;
+  for (const { byteStart, byteEnd, did } of mentions) {
+    if (byteStart < at) continue;
+    if (byteStart > at) out.push({ text: decode(at, byteStart) });
+    out.push({ text: decode(byteStart, byteEnd), did });
+    at = byteEnd;
+  }
+  if (at < bytes.length) out.push({ text: decode(at, bytes.length) });
+  return out;
 }
 
 export function howLongBefore(time, blockedAt) {
