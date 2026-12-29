@@ -1,12 +1,16 @@
 # bluesky-stuff
 
-## [alt-text](alt-text/): Alt text checker for Bluesky
+## [Alt text checker for Bluesky](https://ehabkost.github.io/bluesky-stuff/alt-text/)
+
+Code: [alt-text/](alt-text/)
 
 A browser-only page showing how often accounts add alt text to their images and videos: totals,
 charts comparing accounts, a monthly chart per account, the posts missing it, CSV and PNG export. It reads public atproto data directly
 from the browser; no login, no server.
 
-## [blocks](blocks/): Before the block, for Bluesky
+## [Before the block, for Bluesky](https://ehabkost.github.io/bluesky-stuff/blocks/)
+
+Code: [blocks/](blocks/)
 
 For each individual block an account has made, what the blocked account publicly posted or reposted at
 it in the days before. It is context, not the reason for a block. Results are not saved, exported or
