@@ -5,6 +5,16 @@ const $ = id => document.getElementById(id);
 let unit = 'month';
 const SVG = 'http://www.w3.org/2000/svg';
 let results = [];
+// Charts are drawn to the width of the page, and drawn again when it changes.
+let redraw = [];
+const PNG_WIDTH = 720;
+const pageWidth = () => Math.max(260, Math.floor($('results').clientWidth));
+
+function fitted(label, make) {
+  const holder = scrollable(label, make(pageWidth()));
+  redraw.push(() => holder.replaceChildren(make(pageWidth())));
+  return holder;
+}
 
 // Elements are built with textContent only: nothing from the network is parsed as HTML.
 function el(tag, attrs = {}, ...children) {
@@ -46,9 +56,10 @@ const describeOverall = accounts => 'Bar chart comparing the share of image post
   + accounts.map(r => `@${r.handle}: ${r.summary.image.posts ? share(r.summary.image.all, r.summary.image.posts) : 'no image posts'}`).join('; ') + '.';
 const describeStacked = (accounts, months) => accounts.map(r => describeAccount(r, months)).join(' ');
 
-function chartButtons(node, file, title, description) {
+function chartButtons(make, file, title, description) {
   const png = el('button', { type: 'button' }, 'Save chart as PNG', el('span', { class: 'sr-only' }, `: ${title}`));
-  png.onclick = () => savePng(node, file, title);
+  // The picture is drawn wide whatever the screen, so it reads well when shared.
+  png.onclick = () => savePng(make(PNG_WIDTH), file, title);
   const copy = el('button', { type: 'button' }, 'Copy alt text for this chart', el('span', { class: 'sr-only' }, `: ${title}`));
   copy.onclick = async () => {
     try {
@@ -61,9 +72,13 @@ function chartButtons(node, file, title, description) {
   return el('p', {}, png, ' ', copy);
 }
 
-function chart(result, months, top) {
-  const step = 44, bar = 28, left = 36, plot = 180, base = plot + 30;
-  const width = left + months.length * step + 8;
+function chart(result, months, top, available) {
+  const narrow = available < 560;
+  const left = narrow ? 26 : 36, plot = narrow ? 130 : 180, base = plot + 20;
+  const step = Math.min(52, (available - left - 4) / months.length), bar = step * 0.68;
+  const width = Math.floor(left + months.length * step + 4);
+  // Too narrow for every label: skip some month names, and leave the percentages to the table.
+  const every = Math.ceil((unit === 'quarter' ? 18 : 24) / step);
   const root = svg('svg', { xmlns: SVG, viewBox: `0 0 ${width} ${base + 42}`, width, height: base + 42, role: 'img',
     'aria-label': describeAccount(result, months), 'font-family': 'system-ui, sans-serif', 'font-size': 11 });
   const y = v => base - v / top * plot;
@@ -88,10 +103,13 @@ function chart(result, months, top) {
     };
     add(0, m.all, '#257de0', `${m.all} with alt text on every image`);
     add(m.all, total, `url(#${hatch})`, `${m.missing} missing some or all`);
-    if (total) root.append(svg('text', { x: x + bar / 2, y: y(total) - 4, 'text-anchor': 'middle', fill: 'currentColor' }, `${Math.round(100 * m.all / total)}%`));
+    if (total && step >= 23) root.append(svg('text', { x: x + bar / 2, y: y(total) - 4, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': step < 32 ? 9.5 : 11 }, `${Math.round(100 * m.all / total)}%`));
     const month = unit === 'quarter' ? key.slice(5) : new Date(`${key}-01T00:00:00Z`).toLocaleString('en', { month: 'short', timeZone: 'UTC' });
-    root.append(svg('text', { x: x + bar / 2, y: base + 14, 'text-anchor': 'middle', fill: 'currentColor' }, month));
-    if (i === 0 || key.endsWith('-01') || key.endsWith('-Q1')) root.append(svg('text', { x, y: base + 30, fill: 'currentColor', 'font-weight': 600 }, key.slice(0, 4)));
+    if (i % every === 0) root.append(svg('text', { x: x + bar / 2, y: base + 14, 'text-anchor': 'middle', fill: 'currentColor' }, month));
+    const starts = k => k.endsWith('-01') || k.endsWith('-Q1');
+    // The first year is left out if the next one starts too close to fit both.
+    const room = months.findIndex((k, j) => j > 0 && starts(k));
+    if (starts(key) || (i === 0 && (room < 0 || room * step >= 30))) root.append(svg('text', { x, y: base + 30, fill: 'currentColor', 'font-weight': 600 }, key.slice(0, 4)));
   });
   return root;
 }
@@ -105,29 +123,43 @@ function canvasSvg(width, height, label) {
 }
 
 // One horizontal bar per account: share of image posts with alt text on every image.
-function overallChart(accounts) {
-  const label = 190, plot = 420, row = 30;
-  const root = canvasSvg(label + plot + 130, accounts.length * row + 4, describeOverall(accounts));
+// Names go beside the bars on a wide page, and above them on a narrow one.
+function overallChart(accounts, available) {
+  const narrow = available < 560;
+  const width = Math.min(available, 740);
+  const label = narrow ? 0 : 190, after = narrow ? 0 : 130, plot = width - label - after;
+  const row = narrow ? 44 : 30, barY = narrow ? 18 : 0;
+  const root = canvasSvg(width, accounts.length * row + 4, describeOverall(accounts));
   accounts.forEach((r, i) => {
     const { all, posts } = r.summary.image;
     const y = i * row + 4, w = posts ? plot * all / posts : 0;
-    root.append(svg('text', { x: label - 8, y: y + 15, 'text-anchor': 'end', fill: 'currentColor' }, `@${r.handle}`),
-      svg('rect', { x: label, y, width: plot, height: 22, fill: '#8882' }),
-      svg('rect', { x: label, y, width: w, height: 22, fill: COLORS[i % COLORS.length] }),
-      svg('text', { x: label + plot + 8, y: y + 15, fill: 'currentColor' }, posts ? `${Math.round(100 * all / posts)}% (${all}/${posts})` : 'no image posts'));
+    const figure = posts ? `${Math.round(100 * all / posts)}% (${all}/${posts})` : 'no image posts';
+    root.append(svg('rect', { x: label, y: y + barY, width: plot, height: 20, fill: '#8882' }),
+      svg('rect', { x: label, y: y + barY, width: w, height: 20, fill: COLORS[i % COLORS.length] }));
+    if (narrow) {
+      const line = svg('text', { x: 0, y: y + 12, fill: 'currentColor' }, `@${r.handle}  `);
+      line.append(svg('tspan', { 'font-weight': 700 }, figure));
+      line.setAttribute('xml:space', 'preserve');
+      root.append(line);
+    } else {
+      root.append(svg('text', { x: label - 8, y: y + 15, 'text-anchor': 'end', fill: 'currentColor' }, `@${r.handle}`),
+        svg('text', { x: label + plot + 8, y: y + 15, fill: 'currentColor' }, figure));
+    }
   });
   return root;
 }
 
 // The accounts' monthly bar charts on top of each other, sharing one scale, as one picture.
-function stackedChart(accounts, months, top) {
-  const panels = accounts.map(r => chart(r, months, top));
-  const width = Math.max(480, ...panels.map(n => Number(n.getAttribute('width'))));
-  const header = 28, heading = 24;
+function stackedChart(accounts, months, top, available) {
+  const panels = accounts.map(r => chart(r, months, top, available));
+  const narrow = available < 560;
+  const width = Math.max(...panels.map(n => Number(n.getAttribute('width'))));
+  const header = narrow ? 46 : 28, heading = 24;
   let y = header;
   const root = canvasSvg(width, 0, describeStacked(accounts, months));
-  [['#257de0', 'All images have alt text', 0], ['#f47230', 'Some or all missing (striped)', 200]].forEach(([fill, label, x]) => {
-    root.append(svg('rect', { x, y: 6, width: 12, height: 12, rx: 2, fill }), svg('text', { x: x + 18, y: 16, fill: 'currentColor' }, label));
+  [['#257de0', 'All images have alt text'], ['#f47230', 'Some or all missing (striped)']].forEach(([fill, label], i) => {
+    const x = narrow ? 0 : i * 200, dy = narrow ? i * 18 : 0;
+    root.append(svg('rect', { x, y: 6 + dy, width: 12, height: 12, rx: 2, fill }), svg('text', { x: x + 18, y: 16 + dy, fill: 'currentColor' }, label));
   });
   panels.forEach((panel, i) => {
     root.append(svg('text', { x: 0, y: y + 16, fill: 'currentColor', 'font-weight': 600, 'font-size': 14 }, `@${accounts[i].handle}`));
@@ -144,12 +176,12 @@ function stackedChart(accounts, months, top) {
 }
 
 function comparison(months, top) {
-  const part = (title, node, file, description) =>
-    [el('h3', {}, title), scrollable(`${title}: chart`, node), chartButtons(node, file, title, description)];
+  const part = (title, make, file, description) =>
+    [el('h3', {}, title), fitted(`${title}: chart`, make), chartButtons(make, file, title, description)];
   return el('section', { 'aria-labelledby': 'comparison' }, el('h2', { id: 'comparison' }, 'Comparison'),
     el('p', {}, 'Each chart is described in text for screen readers. The same figures are in the summary table and the monthly table.'),
-    ...part('Image posts with alt text on every image', overallChart(results), 'alt-text-comparison', describeOverall(results)),
-    ...part(`Image posts per ${unit}, by account`, stackedChart(results, months, top), 'alt-text-by-month', describeStacked(results, months)),
+    ...part('Image posts with alt text on every image', w => overallChart(results, w), 'alt-text-comparison', describeOverall(results)),
+    ...part(`Image posts per ${unit}, by account`, w => stackedChart(results, months, top, w), 'alt-text-by-month', describeStacked(results, months)),
     el('details', {}, el('summary', {}, `Figures by ${unit} for all accounts as a table`),
       table(`Image posts with alt text, by ${unit} and account`, [unit === 'month' ? 'Month' : 'Quarter', ...results.map(r => `@${r.handle}`)],
         months.map(k => [k, ...results.map(r => monthCell(r.periods[k]))]))));
@@ -182,11 +214,12 @@ function savePng(node, file, title) {
 function render(from, to) {
   const out = $('results');
   out.replaceChildren();
+  redraw = [];
   if (!results.length) return;
   const csv = el('button', { type: 'button' }, 'Download CSV');
   csv.onclick = () => download('alt-text.csv', new Blob([toCsv(results)], { type: 'text/csv' }));
   out.append(el('h2', {}, `Summary, ${from} to ${to} (UTC)`),
-    table('Alt text by account', ['Account', 'Image posts with alt on every image', 'Images with alt', 'Videos with alt'], results.map(r => [
+    table('Alt text by account', ['Account', 'Posts with alt on every image', 'Images with alt', 'Videos with alt'], results.map(r => [
       `@${r.handle}`, ratio(r.summary.image.all, r.summary.image.posts),
       ratio(r.summary.image.withAlt, r.summary.image.items), ratio(r.summary.video.withAlt, r.summary.video.posts)])),
     csv);
@@ -207,12 +240,12 @@ function render(from, to) {
   for (const r of results) {
     out.append(el('h2', {}, `@${r.handle}`));
     if (!several) {
-      const node = chart(r, months, top);
+      const make = w => chart(r, months, top, w);
       const title = `@${r.handle}: image posts per ${unit} (blue: all alt text, striped orange: missing)`;
       out.append(el('p', { class: 'legend' }, el('span', { class: 'key all', 'aria-hidden': 'true' }), 'All images have alt text (blue) ',
           el('span', { class: 'key missing', 'aria-hidden': 'true' }), 'Some or all missing (striped orange)'),
-        scrollable(`Chart by ${unit} for @${r.handle}`, node),
-        chartButtons(node, `alt-text-${r.handle}`, title, describeAccount(r, months)));
+        fitted(`Chart by ${unit} for @${r.handle}`, make),
+        chartButtons(make, `alt-text-${r.handle}`, title, describeAccount(r, months)));
     }
     out.append(
       el('details', {}, el('summary', {}, `Figures by ${unit} for @${r.handle} as a table`),
@@ -278,5 +311,10 @@ if (params.get('from') || params.get('to')) {
 $('range').addEventListener('change', () => applyRange($('range').value));
 for (const id of ['from', 'to']) $(id).addEventListener('input', () => { $('range').value = ''; });
 $('handles').value = (params.get('handles') || '').replaceAll(',', ' ');
+let drawnWidth = 0;
+new ResizeObserver(() => {
+  const width = pageWidth();
+  if (width !== drawnWidth) { drawnWidth = width; redraw.forEach(draw => draw()); }
+}).observe($('results'));
 $('form').addEventListener('submit', e => { e.preventDefault(); run(); });
 if (params.get('handles')) run();

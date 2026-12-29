@@ -22,6 +22,14 @@
   a { color: light-dark(#0a55b8, #8ab8ff); }
   .key { display: inline-block; width: .8rem; height: .8rem; margin: 0 .35rem 0 .75rem; border-radius: 2px; }
   .key.all { background: #257de0; margin-left: 0; }
+  th[scope=row] { overflow-wrap: anywhere; }
+  svg { display: block; }
+  @media (max-width: 34rem) {
+    body { padding: .75rem; }
+    h1 { font-size: 1.6rem; }
+    th, td { padding: .25rem .35rem; font-size: .8rem; }
+    label:not(.wide) { flex: 1 1 8rem; }
+  }
   .key.missing { background: repeating-linear-gradient(45deg, #f47230 0 3px, #7a2e00 3px 5px); }
 </style>
 </head>
